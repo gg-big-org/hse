@@ -295,7 +295,7 @@ print_blm(struct blk *blk)
 
     hdr = off2addr(blk->buf, omf_kbh_blm_hoff(kblk));
 
-    bktsz = (1u << omf_bh_bktshift(hdr)) >> BYTE_SHIFT;
+    bktsz = (1u << omf_bh_bktshift(hdr)) >> BF_BYTE_SHIFT;
     if (bh_bktsz > 0)
         bktsz = bh_bktsz;
     bitsperbkt = bktsz * CHAR_BIT;

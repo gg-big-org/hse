@@ -291,6 +291,6 @@ bf_size2bits(size_t sz)
 	if (idx > 0 && idx < ARRAY_SIZE(bf_size2bits_tab))
 		return bf_size2bits_tab[idx - 1];
 
-	return sz << BYTE_SHIFT;
+	return sz << BF_BYTE_SHIFT;
 }
 #endif

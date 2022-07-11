@@ -1,9 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2020,2022 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
-#include <hse_util/bitmap.h>
+#include <sys/param.h>
+
 #include <hse_util/bloom_filter.h>
 #include <hse/logging/logging.h>
 #include <hse_util/page.h>
@@ -125,13 +126,13 @@ bf_compute_bithash_est(u32 probability)
 u32
 bf_size_estimate(struct bf_bithash_desc desc, u32 num_elmnts)
 {
-    return 1 + ((num_elmnts * desc.bhd_bits_per_elt) >> BYTE_SHIFT);
+    return 1 + ((num_elmnts * desc.bhd_bits_per_elt) << BF_BYTE_SHIFT);
 }
 
 u32
 bf_element_estimate(struct bf_bithash_desc desc, size_t size_in_bytes)
 {
-    return (size_in_bytes << BYTE_SHIFT) / desc.bhd_bits_per_elt;
+    return (size_in_bytes << BF_BYTE_SHIFT) / desc.bhd_bits_per_elt;
 }
 
 void
@@ -157,8 +158,8 @@ bf_filter_init(
      * of the bitmap (in bits) in order to obtain an optimal modulus.
      * Regardless, we will typically use all the bits in the bitmap.
      */
-    assert(filter->bf_modulus < storage_sz << BYTE_SHIFT);
-    assert(filter->bf_modulus > (storage_sz - PAGE_SIZE) << BYTE_SHIFT);
+    assert(filter->bf_modulus < storage_sz << BF_BYTE_SHIFT);
+    assert(filter->bf_modulus > (storage_sz - PAGE_SIZE) << BF_BYTE_SHIFT);
 }
 
 void

@@ -1,16 +1,17 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2020 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_PLATFORM_BLOOM_FILTER_H
 #define HSE_PLATFORM_BLOOM_FILTER_H
 
+#include <sys/param.h>
+
 #include <hse_util/arch.h>
 #include <hse_util/assert.h>
 #include <hse_util/compiler.h>
 #include <hse_util/inttypes.h>
-#include <hse_util/bitmap.h>
 
 /* BF_BKTSHIFT defines the number of bits per bucket for newly created
  * bloom filters (i.e. 2^n bits per bucket, where n is BF_BKTSHIFT).
@@ -21,6 +22,7 @@
  */
 #define BF_BKTSHIFT (9)
 #define BF_ROTL (11)
+#define BF_BYTE_SHIFT (3)
 
 _Static_assert(BF_BKTSHIFT >= 9 && BF_BKTSHIFT <= 15, "BF_BKTSHIFT is too large or too small");
 
@@ -71,7 +73,7 @@ bf_hash2bkt(u64 hash, u32 modulus, u32 bktshift)
     bit = (u32)(hash + (hash >> 32)) % modulus;
     bkt = bit >> bktshift;
 
-    return (bkt << bktshift) >> BYTE_SHIFT;
+    return (bkt << bktshift) >> BF_BYTE_SHIFT;
 }
 
 /**
@@ -113,7 +115,7 @@ bf_hash2bit(u64 *hashp, u32 rotl, u32 mask)
 static HSE_ALWAYS_INLINE bool
 bf_lookup(u64 hash, const u8 *bitmap, s32 n, u32 rotl, u32 mask)
 {
-    while (n-- > 0 && hse_bitmap_test32(bitmap, bf_hash2bit(&hash, rotl, mask)))
+    while (n-- > 0 && isset(bitmap, bf_hash2bit(&hash, rotl, mask)))
         ;
 
     return (n < 0);
@@ -147,7 +149,7 @@ bf_populate(const struct bloom_filter *bf, u64 hash)
     bitmap += bf_hash2bkt(hash, bf->bf_modulus, bf->bf_bktshift);
 
     while (n-- > 0)
-        hse_bitmap_set32(bitmap, bf_hash2bit(&hash, rotl, mask));
+        setbit(bitmap, bf_hash2bit(&hash, rotl, mask));
 }
 
 struct bf_bithash_desc
