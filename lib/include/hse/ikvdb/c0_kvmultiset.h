@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_CORE_C0_KVMULTISET_H
@@ -15,8 +15,6 @@
 #include <hse/util/workqueue.h>
 #include <hse/util/bin_heap.h>
 #include <hse/util/condvar.h>
-
-/* MTF_MOCK_DECL(c0kvms) */
 
 struct c0;
 struct cn;
@@ -89,9 +87,8 @@ c0kvms_getref(struct c0_kvmultiset *mset);
  * c0kvms_putref() - release a ref against a struct c0_kvmultiset
  * @mset: struct c0_kvset to release a ref against
  */
-/* MTF_MOCK */
 void
-c0kvms_putref(struct c0_kvmultiset *mset);
+c0kvms_putref(struct c0_kvmultiset *mset) HSE_MOCK;
 
 int
 c0kvms_refcnt(struct c0_kvmultiset *handle);
@@ -162,17 +159,15 @@ c0kvms_finalize(struct c0_kvmultiset *mset, struct workqueue_struct *wq);
  * @mset:  struct c0_kvmultiset
  *
  */
-/* MTF_MOCK */
 bool
-c0kvms_is_finalized(struct c0_kvmultiset *mset);
+c0kvms_is_finalized(struct c0_kvmultiset *mset) HSE_MOCK;
 
 /**
  * c0kvms_rsvd_sn_get() - get reserved seqno
  * @mset:   struct c0_kvmultiset
  */
-/* MTF_MOCK */
 u64
-c0kvms_rsvd_sn_get(struct c0_kvmultiset *mset);
+c0kvms_rsvd_sn_get(struct c0_kvmultiset *mset) HSE_MOCK;
 
 /**
  * c0kvms_rsvd_sn_set() - set reserved seqno
@@ -188,9 +183,8 @@ c0kvms_rsvd_sn_get(struct c0_kvmultiset *mset);
  * it is reserved for use only by kvdb_ctxn_commit() in the context of
  * a kvms flush operation.
  */
-/* MTF_MOCK */
 void
-c0kvms_rsvd_sn_set(struct c0_kvmultiset *mset, u64 seqno);
+c0kvms_rsvd_sn_set(struct c0_kvmultiset *mset, u64 seqno) HSE_MOCK;
 
 /**
  * c0kvms_ingesting() - mark the c0_kvmultiset as ingesting
@@ -204,18 +198,16 @@ c0kvms_ingesting(struct c0_kvmultiset *mset);
  * c0kvms_ingested() - mark the c0_kvmultiset as ingested (on media)
  * @mset:  struct c0_kvmultiset
  */
-/* MTF_MOCK */
 void
-c0kvms_ingested(struct c0_kvmultiset *mset);
+c0kvms_ingested(struct c0_kvmultiset *mset) HSE_MOCK;
 
 /**
  * c0kvms_is_ingested() - return 'true' if the kvms is on media
  * @mset:  Struct c0_kvmultiset
  *
  */
-/* MTF_MOCK */
 bool
-c0kvms_is_ingested(struct c0_kvmultiset *mset);
+c0kvms_is_ingested(struct c0_kvmultiset *mset) HSE_MOCK;
 
 /**
  * c0kvms_is_ingesting() - return 'true' if the kvms is ingesting
@@ -231,9 +223,8 @@ c0kvms_is_ingested(struct c0_kvmultiset *mset);
  * ingest processing.  It may or may not be the active kvms, it may or may
  * may not be finalized, and it may or may not have been ingested.
  */
-/* MTF_MOCK */
 bool
-c0kvms_is_ingesting(struct c0_kvmultiset *mset);
+c0kvms_is_ingesting(struct c0_kvmultiset *mset) HSE_MOCK;
 
 /**
  * c0kvms_get_element_count - obtain the total number of elements

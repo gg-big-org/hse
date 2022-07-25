@@ -52,7 +52,6 @@
 #include "bloom_reader.h"
 #include "wbt_reader.h"
 #include "blk_list.h"
-#include "kcompact.h"
 #include "kv_iterator.h"
 #include "wbt_internal.h"
 #include "cn_metrics.h"

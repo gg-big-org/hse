@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2021-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_CORE_BONSAI_ITER_H
@@ -11,8 +11,6 @@
 #include <hse/util/bonsai_tree.h>
 
 #include <hse/ikvdb/cursor.h>
-
-/* MTF_MOCK_DECL(bonsai_iter) */
 
 struct bonsai_iter {
     struct element_source     bi_es;
@@ -29,7 +27,6 @@ struct bonsai_iter {
     u32 bi_is_ptomb : 1;
 };
 
-/* MTF_MOCK */
 void
 bonsai_iter_init(
     struct bonsai_iter * iter,
@@ -39,23 +36,19 @@ bonsai_iter_init(
     u64                  horizon_seq,
     uintptr_t            seqnoref,
     bool                 reverse,
-    bool                 ptomb_tree);
+    bool                 ptomb_tree) HSE_MOCK;
 
-/* MTF_MOCK */
 void
-bonsai_iter_position(struct bonsai_iter *iter, const void *key, size_t klen);
+bonsai_iter_position(struct bonsai_iter *iter, const void *key, size_t klen) HSE_MOCK;
 
-/* MTF_MOCK */
 void
-bonsai_iter_update(struct bonsai_iter *iter, u64 view_seq, u64 horizon_seq);
+bonsai_iter_update(struct bonsai_iter *iter, u64 view_seq, u64 horizon_seq) HSE_MOCK;
 
-/* MTF_MOCK */
 void
-bonsai_iter_seek(struct bonsai_iter *iter, const void *key, size_t klen);
+bonsai_iter_seek(struct bonsai_iter *iter, const void *key, size_t klen) HSE_MOCK;
 
-/* MTF_MOCK */
 struct element_source *
-bonsai_iter_es_make(struct bonsai_iter *iter);
+bonsai_iter_es_make(struct bonsai_iter *iter) HSE_MOCK;
 
 /* Iterator for ingesting - a simpler iterator than the cursor's */
 struct bonsai_ingest_iter {

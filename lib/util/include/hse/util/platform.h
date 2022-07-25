@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2020,2022 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_PLATFORM_PLATFORM_H
@@ -9,8 +9,6 @@
 #include <hse/util/base.h>
 #include <hse/util/arch.h>
 #include <hse/error/merr.h>
-
-/* MTF_MOCK_DECL(platform) */
 
 /* Threads about to block or enter a long-running operation may
  * set hse_wmesg_tls to indicate their current status.  After
@@ -70,9 +68,8 @@ hse_readfile(int dirfd, const char *path, void *buf, size_t bufsz, int flags);
  *
  * %freep and/or %availp may be NULL.
  */
-/* MTF_MOCK */
 void
-hse_meminfo(unsigned long *freep, unsigned long *availp, unsigned int shift);
+hse_meminfo(unsigned long *freep, unsigned long *availp, unsigned int shift) HSE_MOCK;
 
 /*
  * hse_tsc_freq is the measured frequency of the time stamp counter.

@@ -713,8 +713,8 @@ cn_comp_work_init(
     bool                       use_token)
 {
     struct kvset_list_entry *le;
-    struct list_head *       head = &tn->tn_kvset_list;
-    struct kvset_stats *     stats;
+    struct list_head *head = &tn->tn_kvset_list;
+    const struct kvset_stats *stats;
 
     memset(w, 0, sizeof(*w));
 

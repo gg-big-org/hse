@@ -1,12 +1,10 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2020 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
   */
 
 #ifndef HSE_KVS_CN_COMPACT_H
 #define HSE_KVS_CN_COMPACT_H
-
-/* MTF_MOCK_DECL(kcompact) */
 
 #include <hse/error/merr.h>
 #include <hse/util/inttypes.h>
@@ -51,9 +49,8 @@ struct kvset_vblk_map {
 
 /* Perform a k-compact operation
  */
-/* MTF_MOCK */
 merr_t
-cn_kcompact(struct cn_compaction_work *w);
+cn_kcompact(struct cn_compaction_work *w) HSE_MOCK;
 
 #if HSE_MOCKING
 #include "kcompact_ut.h"

@@ -12,8 +12,6 @@
 #include <hse/util/spinlock.h>
 #include <hse/util/time.h>
 
-/* MTF_MOCK_DECL(token_bucket) */
-
 /* Struct tbkt members should be considered private.  */
 struct tbkt {
     u64         tb_rate HSE_ACP_ALIGNED;
@@ -42,25 +40,20 @@ tbkt_delay(u64 nsec)
     nanosleep(&timespec, 0);
 }
 
-/* MTF_MOCK */
 void
-tbkt_init(struct tbkt *tb, u64 burst, u64 rate);
+tbkt_init(struct tbkt *tb, u64 burst, u64 rate) HSE_MOCK;
 
-/* MTF_MOCK */
 u64
-tbkt_request(struct tbkt *tb, u64 tokens, u64 *now);
+tbkt_request(struct tbkt *tb, u64 tokens, u64 *now) HSE_MOCK;
 
-/* MTF_MOCK */
 u64
-tbkt_burst_get(struct tbkt *self);
+tbkt_burst_get(struct tbkt *self) HSE_MOCK;
 
-/* MTF_MOCK */
 u64
-tbkt_rate_get(struct tbkt *self);
+tbkt_rate_get(struct tbkt *self) HSE_MOCK;
 
-/* MTF_MOCK */
 void
-tbkt_adjust(struct tbkt *self, u64 burst, u64 rate);
+tbkt_adjust(struct tbkt *self, u64 burst, u64 rate) HSE_MOCK;
 
 #if HSE_MOCKING
 #include "token_bucket_ut.h"

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_KVS_IKVS_H
@@ -19,8 +19,6 @@
 #include <hse/ikvdb/query_ctx.h>
 
 #define TOMBSPAN_MIN_WIDTH 8
-
-/* MTF_MOCK_DECL(kvs) */
 
 /*- Internal Key Value Store  -----------------------------------------------*/
 
@@ -225,30 +223,23 @@ kvs_cursor_update(struct hse_kvs_cursor *cursor, struct kvdb_ctxn *ctxn, u64 seq
 
 /* kvdb_kvs interfaces...
  */
-
-/* MTF_MOCK */
 struct ikvdb_impl *
-kvdb_kvs_parent(struct kvdb_kvs *kk);
+kvdb_kvs_parent(struct kvdb_kvs *kk) HSE_MOCK;
 
-/* MTF_MOCK */
 struct kvs_cparams *
-kvdb_kvs_cparams(struct kvdb_kvs *kk);
+kvdb_kvs_cparams(struct kvdb_kvs *kk) HSE_MOCK;
 
-/* MTF_MOCK */
 u32
-kvdb_kvs_flags(struct kvdb_kvs *kk);
+kvdb_kvs_flags(struct kvdb_kvs *kk) HSE_MOCK;
 
-/* MTF_MOCK */
 u64
-kvdb_kvs_cnid(struct kvdb_kvs *kk);
+kvdb_kvs_cnid(struct kvdb_kvs *kk) HSE_MOCK;
 
-/* MTF_MOCK */
 const char *
-kvdb_kvs_name(struct kvdb_kvs *kk);
+kvdb_kvs_name(struct kvdb_kvs *kk) HSE_MOCK;
 
-/* MTF_MOCK */
 void
-kvdb_kvs_set_ikvs(struct kvdb_kvs *kk, struct ikvs *ikvs);
+kvdb_kvs_set_ikvs(struct kvdb_kvs *kk, struct ikvs *ikvs) HSE_MOCK;
 
 #if HSE_MOCKING
 #include "kvs_ut.h"
