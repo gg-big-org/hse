@@ -30,7 +30,6 @@
 #include <hse/hse.h>
 
 #include <hse/util/compiler.h>
-#include <hse/util/inttypes.h>
 
 const char *progname;
 
@@ -90,7 +89,7 @@ main(int argc, char **argv)
     struct hse_kvs * kvs;
     int              keylen, cnt, start, alen, every, rdm;
     int              i, c, last;
-    u64              rc;
+    uint64_t         rc;
 
     progname = basename(argv[0]);
     keylen = 4;

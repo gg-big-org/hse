@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2021-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #ifndef HSE_TYPES_H
@@ -10,8 +10,8 @@
 extern "C" {
 #endif
 
-#include <inttypes.h>
 #include <limits.h>
+#include <stdint.h>
 
 /** @defgroup ERRORS Errors
  * @{

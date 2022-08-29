@@ -14,12 +14,10 @@
 
 #include <bsd/string.h>
 
-#include <hse/util/assert.h>
 #include <hse/error/merr.h>
-#include <hse/util/inttypes.h>
-#include <hse/util/dax.h>
-
 #include <hse/ikvdb/kvdb_home.h>
+#include <hse/util/assert.h>
+#include <hse/util/dax.h>
 #include <hse/pidfile/pidfile.h>
 
 static merr_t

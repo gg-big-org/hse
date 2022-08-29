@@ -24,6 +24,7 @@
 #include <hse/pidfile/pidfile.h>
 #include <hse/version.h>
 
+#include <hse/util/base.h>
 #include <hse/util/compiler.h>
 #include <hse/util/parse_num.h>
 
