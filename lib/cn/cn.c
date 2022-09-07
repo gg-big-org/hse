@@ -231,6 +231,12 @@ cn_pc_capped_get(struct cn *cn)
     return &cn->cn_pc_capped;
 }
 
+struct perfc_set *
+cn_pc_get(struct cn *cn)
+{
+    return &cn->cn_pc_get;
+}
+
 /**
  * cn_ref_get() - acquire a reference on a cn object
  *
@@ -997,12 +1003,6 @@ cn_open(
             goto err_exit;
         }
     }
-
-    /* Increase the split size of the right-most node to allow small
-     * trees and monotonically increasing loads to leverage zspill.
-     */
-    if (route_node_islast(tn->tn_route_node))
-        tn->tn_split_size = (tn->tn_split_size * 3) / 2;
 
     cn_tree_samp_init(cn->cn_tree);
 

@@ -954,7 +954,7 @@ sp3_dirty_node_locked(struct sp3 *sp, struct cn_tree_node *tn)
          * compaction jobs from starting which could otherwise indefinitely
          * starve a split.
          */
-        if (cn_ns_clen(&tn->tn_ns) > tn->tn_split_size && jobs < 1) {
+        if (cn_ns_clen(&tn->tn_ns) >= tn->tn_tree->ct_split_size && jobs < 1) {
             const uint64_t weight = cn_ns_clen(&tn->tn_ns);
 
             sp3_node_insert(sp, spn, wtype_split, (weight << 32) | keys);
@@ -963,11 +963,20 @@ sp3_dirty_node_locked(struct sp3 *sp, struct cn_tree_node *tn)
                 sp3_node_remove(sp, spn, wtype_length);
 
             sp3_node_remove(sp, spn, wtype_scatter);
+            sp3_node_remove(sp, spn, wtype_garbage);
         } else {
             const uint split_keys = sp->thresh.lcomp_split_keys;
 
-            if (keys_uniq > split_keys && jobs < 1) {
-                const uint64_t weight = tn->tn_split_size;
+            if (keys_uniq >= split_keys && jobs < 1) {
+                const uint64_t weight = tn->tn_tree->ct_split_size;
+
+                sp3_node_insert(sp, spn, wtype_split, (weight << 32) | keys);
+
+                sp3_node_remove(sp, spn, wtype_length);
+                sp3_node_remove(sp, spn, wtype_scatter);
+                sp3_node_remove(sp, spn, wtype_garbage);
+            } else if (tn->tn_ss_splitting) {
+                const uint64_t weight = tn->tn_tree->ct_split_size;
 
                 sp3_node_insert(sp, spn, wtype_split, (weight << 32) | keys);
 
@@ -1716,17 +1725,14 @@ static void
 sp3_tree_shape_check(struct sp3 *sp)
 {
     const uint rlen_thresh = 48;
-    const uint ilen_thresh = 20;
     const uint llen_thresh = 20;
     const uint lsiz_thresh = 140;
 
     struct cn_tree_node *rlen_node = 0; /* longest root node */
-    struct cn_tree_node *ilen_node = 0; /* longest internal node */
     struct cn_tree_node *llen_node = 0; /* longest leaf node */
     struct cn_tree_node *lsiz_node = 0; /* largest leaf node */
 
     uint rlen = 0;
-    uint ilen = 0;
     uint llen = 0;
     uint lsiz = 0;
     uint lclen = 0;
@@ -1737,8 +1743,7 @@ sp3_tree_shape_check(struct sp3 *sp)
 
     /* [HSE_REVISIT] This function reads node state and stats without
      * holding the tree lock, so state determination and reporting
-     * may be inconsistent (e.g., node composition can chance, leaf
-     * nodes can become internal nodes, ...)
+     * may be inconsistent (e.g., node composition can change);
      */
     list_for_each_entry(spn, &sp->spn_alist, spn_alink) {
         struct cn_tree_node *tn = spn2tn(spn);
@@ -1757,27 +1762,45 @@ sp3_tree_shape_check(struct sp3 *sp)
                 lsiz = pcap;
                 lclen = cn_ns_clen(&tn->tn_ns) >> 20;
             }
-        } else if (cn_node_isroot(tn)) {
+        } else {
+            struct cn_tree *tree = tn->tn_tree;
+
             if (!rlen_node || len > rlen) {
                 rlen_node = tn;
                 rlen = len;
             }
-        } else {
-            if (!ilen_node || len > ilen) {
-                ilen_node = tn;
-                ilen = len;
+
+            if (tree->ct_split_size > (size_t)tree->rp->cn_split_size << 30) {
+                uint64_t vadd = UINT64_MAX;
+                uint64_t vsub = UINT64_MAX;
+                void *lock;
+
+                perfc_read(cn_pc_get(tree->cn), FOUND_VAL, &vadd, &vsub);
+                log_info("%lu %lu %lu, %zu",
+                         tree->cnid, vadd, vsub, tree->ct_split_size >> 30);
+
+                if (vadd > 0) {
+                    tree->ct_split_size = (size_t)tree->rp->cn_split_size << 30;
+
+                    rmlock_rlock(&tree->ct_lock, &lock);
+                    cn_tree_foreach_node(tn, tree)
+                        sp3_dirty_node_locked(sp, tn);
+                    rmlock_runlock(lock);
+
+                    ev_debug(1);
+                }
             }
         }
     }
 
-    bad = rlen > rlen_thresh || ilen > ilen_thresh || llen > llen_thresh || lsiz > lsiz_thresh;
+    bad = rlen > rlen_thresh || llen > llen_thresh || lsiz > lsiz_thresh;
 
     if (sp->tree_shape_bad != bad) {
 
-        log_info("tree shape changed from %s (samp %.3f rlen %u ilen %u llen %u lsize %um)",
+        log_info("tree shape changed from %s (samp %.3f rlen %u llen %u lsize %um)",
                  bad ? "good to bad" : "bad to good",
                  scale2dbl(sp->samp_curr),
-                 rlen, ilen, llen, lclen);
+                 rlen, llen, lclen);
 
         sp->tree_shape_bad = bad;
         log = true; /* log details below */

@@ -197,6 +197,9 @@ cn_get_perfc(struct cn *cn, enum cn_action action);
 struct perfc_set *
 cn_pc_capped_get(struct cn *cn);
 
+struct perfc_set *
+cn_pc_get(struct cn *cn);
+
 /* MTF_MOCK */
 struct kvs_cparams *
 cn_get_cparams(const struct cn *handle);

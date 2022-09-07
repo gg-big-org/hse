@@ -110,8 +110,6 @@ cn_node_alloc(struct cn_tree *tree, uint64_t nodeid)
     tn->tn_isroot = (nodeid == 0);
     tn->tn_nodeid = nodeid;
 
-    tn->tn_split_size = (size_t)tree->rp->cn_split_size << 30;
-
     mutex_init(&tn->tn_spill_mtx);
     cv_init(&tn->tn_spill_cv);
 
@@ -208,6 +206,7 @@ cn_tree_create(
     tree->rp = rp;
     tree->ct_cp = cp;
     tree->ct_rspill_dt = 1;
+    tree->ct_split_size = (size_t)rp->cn_split_dsize << 30;
     tree->ct_kvdb_health = health;
 
     tree->ct_root = cn_node_alloc(tree, 0);
@@ -450,7 +449,7 @@ tn_samp_update_finish(struct cn_tree_node *tn)
     }
 
     s->ns_hclen = s->ns_kst.kst_halen;
-    s->ns_pcap = min_t(uint16_t, UINT16_MAX, 100 * cn_ns_clen(s) / tn->tn_split_size);
+    s->ns_pcap = min_t(uint16_t, UINT16_MAX, 100 * cn_ns_clen(s) / tn->tn_tree->ct_split_size);
 
     tn->tn_samp.r_alen = 0;
     tn->tn_samp.r_wlen = 0;

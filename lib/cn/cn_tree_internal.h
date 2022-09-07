@@ -111,6 +111,7 @@ struct cn_tree {
     atomic_uint          ct_rspill_slp;
     atomic_uint          ct_split_cnt;
     uint64_t             ct_split_dly;
+    size_t               ct_split_size;
     uint64_t             ct_sgen;
 
     union {
@@ -155,7 +156,6 @@ struct cn_tree_node {
     struct hlog         *tn_hlog HSE_L1D_ALIGNED;
     struct cn_node_stats tn_ns;
     struct cn_samp_stats tn_samp;
-    size_t               tn_split_size;
     u64                  tn_update_incr_dgen;
 
     uint64_t             tn_nodeid HSE_L1D_ALIGNED;

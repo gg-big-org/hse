@@ -752,6 +752,8 @@ cn_tree_cursor_read(struct cn_cursor *cur, struct kvs_cursor_element *elem, bool
 
     } while (!found);
 
+    if (found)
+        perfc_inc(cn_pc_get(cur->cncur_cn), FOUND_VAL);
 
     elem->kce_kobj = item->kobj;
     kvs_vtuple_init(&elem->kce_vt, (void *)vdata, vlen);
