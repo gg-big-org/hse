@@ -9,6 +9,7 @@ if get_option('cli') or get_option('tools').allowed()
     libhse_cli = static_library(
         'hse-cli',
         cli_sources,
+        c_args: cc.get_supported_arguments('-Wconversion'),
         include_directories: [
             cli_includes,
             component_root_includes,

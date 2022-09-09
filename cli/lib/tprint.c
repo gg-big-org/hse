@@ -1,9 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2021-2022 Micron Technology, Inc.  All rights reserved.
  */
 
+#include <stdbool.h>
+#include <stddef.h>
 #include <string.h>
+#include <stdio.h>
 
 #include <hse/cli/tprint.h>
 
@@ -11,7 +14,7 @@ void
 tprint(FILE *fp, const size_t nrow, const size_t ncol, const char *const *const headers,
     const char **values, const bool *const enabled)
 {
-    int longest[ncol];
+    size_t longest[ncol];
 
     for (size_t c = 0; c < ncol; c++) {
         size_t max = 0, n = 0;
@@ -32,7 +35,7 @@ tprint(FILE *fp, const size_t nrow, const size_t ncol, const char *const *const 
         if (enabled && !enabled[c])
             continue;
 
-        fprintf(fp, "%-*s\t", longest[c], headers[c]);
+        fprintf(fp, "%-*s\t", (int)longest[c], headers[c]);
     }
 
     fputs("\b\n", fp);
@@ -42,7 +45,7 @@ tprint(FILE *fp, const size_t nrow, const size_t ncol, const char *const *const 
             if (enabled && !enabled[c])
                 continue;
 
-            fprintf(fp, "%-*s\t", longest[c], values[r * ncol + c]);
+            fprintf(fp, "%-*s\t", (int)longest[c], values[r * ncol + c]);
         }
 
         fputs("\b\n", fp);
