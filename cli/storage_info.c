@@ -22,23 +22,24 @@ hse_storage_info(const char *const kvdb_home)
 {
     static const char *const headers[] = { "MEDIA_CLASS", "ALLOCATED_BYTES", "USED_BYTES", "PATH" };
 
-    hse_err_t               err = 0;
-    struct hse_kvdb *       kvdb = NULL;
-    struct hse_mclass_info  info[HSE_MCLASS_COUNT];
-    int                     rc = 0, rowid;
-    struct pidfile          content;
-    char                    url[128];
-    char                    buf[1024];
-    char                    nums[HSE_MCLASS_COUNT][2][21];
-    const char *            values[NELEM(headers) * HSE_MCLASS_COUNT];
-    HSE_MAYBE_UNUSED size_t n;
-    bool                    mc_present[HSE_MCLASS_COUNT] = { 0 };
+    int rc = 0;
+    uint rowid;
+    char url[128];
+    char buf[1024];
+    hse_err_t err = 0;
+    struct pidfile content;
+    size_t n HSE_MAYBE_UNUSED;
+    struct hse_kvdb *kvdb = NULL;
+    char nums[HSE_MCLASS_COUNT][2][21];
+    bool mc_present[HSE_MCLASS_COUNT] = { 0 };
+    struct hse_mclass_info info[HSE_MCLASS_COUNT];
+    const char *values[NELEM(headers) * HSE_MCLASS_COUNT];
 
     INVARIANT(kvdb_home);
 
     err = hse_kvdb_open(kvdb_home, 0, NULL, &kvdb);
     if (!err) {
-        for (int i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
+        for (uint i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
             err = hse_kvdb_mclass_info_get(kvdb, i, &info[i]);
             if (err) {
                 if (hse_err_to_errno(err) == ENOENT) {
@@ -57,7 +58,7 @@ hse_storage_info(const char *const kvdb_home)
         if (err)
             goto out;
 
-        for (int i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
+        for (uint i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
             cJSON *root;
             struct hse_mclass_info *data = &info[i];
 
@@ -98,9 +99,9 @@ hse_storage_info(const char *const kvdb_home)
                 data->mi_path, cJSON_GetStringValue(cJSON_GetObjectItemCaseSensitive(root, "path")),
                 sizeof(data->mi_path));
             assert(n < sizeof(data->mi_path));
-            data->mi_allocated_bytes = cJSON_GetNumberValue(
+            data->mi_allocated_bytes = (uint64_t)cJSON_GetNumberValue(
                 cJSON_GetObjectItemCaseSensitive(root, "allocated_bytes"));
-            data->mi_used_bytes = cJSON_GetNumberValue(
+            data->mi_used_bytes = (uint64_t)cJSON_GetNumberValue(
                 cJSON_GetObjectItemCaseSensitive(root, "used_bytes"));
 
             if (data->mi_allocated_bytes > 0)
@@ -115,9 +116,9 @@ hse_storage_info(const char *const kvdb_home)
     }
 
     rowid = 0;
-    for (int i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
+    for (uint i = HSE_MCLASS_BASE; i < HSE_MCLASS_COUNT; i++) {
         if (mc_present[i]) {
-            const int base = rowid * NELEM(headers);
+            const ulong base = rowid * NELEM(headers);
             values[base] = hse_mclass_name_get(i);
 
             rc = snprintf(nums[rowid][0], sizeof(nums[rowid][0]), "%lu",

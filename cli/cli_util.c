@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * Copyright (C) 2015-2021 Micron Technology, Inc.  All rights reserved.
+ * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
 #include <assert.h>
@@ -22,7 +22,7 @@
 
 #include <bsd/string.h>
 
-static int
+static merr_t
 rest_kvs_list(const char *socket_path, const char *alias, struct yaml_context *yc)
 {
     char      url[64];
@@ -34,19 +34,19 @@ rest_kvs_list(const char *socket_path, const char *alias, struct yaml_context *y
 
     n = snprintf(url, sizeof(url), "kvdb/%s", alias);
     if (n < 0) {
-        return EBADMSG;
+        return merr(EBADMSG);
     } else if (n >= sizeof(url)) {
-        return ENAMETOOLONG;
+        return merr(ENAMETOOLONG);
     }
 
     buf = calloc(1, bufsz);
     if (!buf)
-        return ENOMEM;
+        return merr(ENOMEM);
 
     err = curl_get(url, socket_path, buf, bufsz);
     if (err) {
         free(buf);
-        return hse_err_to_errno(err);
+        return err;
     }
 
     next = buf;
@@ -400,7 +400,7 @@ kvdb_compact_request(const char *kvdb_home, const char *request_type, u32 timeou
     if (handle) {
         int i;
 
-        err = hse_err_to_errno(hse_kvdb_kvs_names_get(handle, &kvs_cnt, &kvs_list));
+        err = hse_kvdb_kvs_names_get(handle, &kvs_cnt, &kvs_list);
         if (err) {
             char buf[256];
             hse_strerror(err, buf, sizeof(buf));
