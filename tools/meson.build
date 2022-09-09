@@ -6,11 +6,13 @@ tool_targets = {}
 
 tools = {
     'attack': {
+        'c_args': cc.get_supported_arguments('-Wconversion'),
         'sources': files(
             'attack/attack.c',
         ),
     },
     'boundcur': {
+        'c_args': cc.get_supported_arguments('-Wconversion'),
         'sources': files(
             'boundcur/boundcur.c',
             'common.c',
@@ -19,6 +21,7 @@ tools = {
         ),
     },
     'capput': {
+        'c_args': cc.get_supported_arguments('-Wconversion'),
         'sources': files(
             'capput/capput.c',
             'common.c',

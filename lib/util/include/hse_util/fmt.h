@@ -55,7 +55,7 @@ fmt_hexp(
     const char *grp_sep,
     const char *suffix);
 
-static inline int
+static inline size_t
 fmt_hex(char *dst, size_t dst_len, const void *src, size_t src_len)
 {
     return fmt_hexp(dst, dst_len, src, src_len, "0x", 8, "-", "");

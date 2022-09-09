@@ -69,12 +69,12 @@ static volatile bool exit_puts;
 
 struct opts {
     ulong batch;
-    uint chunk;
-    uint cap;
-    uint put_threads;
-    uint cur_threads;
-    uint headstart;
-    uint duration;
+    ulong chunk;
+    ulong cap;
+    ulong put_threads;
+    ulong cur_threads;
+    ulong headstart;
+    ulong duration;
     bool verify;
     bool tombs;
     bool wide;
@@ -91,9 +91,9 @@ struct opts {
 
 
 struct thread_info {
-    int           idx;
+    uint          idx;
     atomic_ulong  ops HSE_L1D_ALIGNED;
-    volatile int  state;
+    volatile char state;
 };
 
 struct thread_info *g_ti;
@@ -245,7 +245,7 @@ txput(void *arg)
     bool leader = ti->idx == 0;
 
     char key[2 * sizeof(uint64_t)];
-    char val[VLEN] = { 0xfe };
+    int val[VLEN] = { 0xfe };
 
     pthread_setname_np(pthread_self(), __func__);
 
@@ -307,7 +307,7 @@ txput(void *arg)
             added = 0;
             rc = pthread_barrier_wait(&put_barrier1);
             if (rc > 0)
-                fatal(rc, "Failed to barrier wait");
+                fatal(merr(rc), "Failed to barrier wait");
 
             if (leader) {
                 atomic_inc(&pfx);
@@ -349,8 +349,8 @@ print_stats(void *arg)
     uint64_t     start;
     long         minflt = 0;
     long         majflt = 0;
-    int          i;
-    unsigned int keys_per_pfx = opts.chunk * opts.put_threads;
+    ulong        i;
+    ulong keys_per_pfx = opts.chunk * opts.put_threads;
 
     puts_last = reads_last = 0;
 
@@ -360,7 +360,7 @@ print_stats(void *arg)
         struct rusage       rusage;
         uint64_t            dt;
         double              lag;
-        unsigned int        pfx_lag;
+        ulong               pfx_lag;
 
         usleep(999 * 1000);
         getrusage(RUSAGE_SELF, &rusage);
@@ -388,7 +388,7 @@ print_stats(void *arg)
 
         pfx_lag = (puts - reads) / keys_per_pfx;
 
-        lag = (puts - reads) / (reads - reads_last + 0.000001);
+        lag = (double)(puts - reads) / ((double)(reads - reads_last) + 0.000001);
         if (lag > 99999)
             lag = 99999.99;
 
@@ -399,7 +399,7 @@ print_stats(void *arg)
                    "reads", "lag", "pfxLag", "pRate", "rRate",
                    "majflt", "minflt", "state");
 
-        printf("%8lu %8lu %8lu %10lu %10lu %8.2lf %8u %8lu %8lu %8ld %8ld %s\n",
+        printf("%8lu %8lu %8lu %10lu %10lu %8.2lf %8lu %8lu %8lu %8ld %8ld %s\n",
                dt / NSEC_PER_SEC,
                atomic_read(&pfx), last_del,
                puts, reads, lag, pfx_lag,
@@ -587,7 +587,7 @@ main(int argc, char **argv)
     size_t              sz;
     uint                i;
     int                 c;
-    int                 rc;
+    merr_t              rc;
 
     progname = basename(argv[0]);
 
@@ -692,14 +692,16 @@ main(int argc, char **argv)
     rc = rc ?: svec_append_pg(&kvs_cparms, pg, PG_KVS_CREATE, NULL);
     rc = rc ?: svec_append_pg(&kvs_oparms, pg, PG_KVS_OPEN, "transactions.enabled=true", NULL);
     if (rc) {
-        fprintf(stderr, "svec_append_pg failed: %d", rc);
+        char buf[256];
+
+        fprintf(stderr, "%s\n", merr_strinfo(rc, buf, sizeof(buf), NULL));
         exit(EX_USAGE);
     }
 
     kh_init(config, mpool, &hse_gparms, &kvdb_oparms);
 
-    pthread_barrier_init(&put_barrier1, NULL, opts.put_threads);
-    pthread_barrier_init(&put_barrier2, NULL, opts.put_threads);
+    pthread_barrier_init(&put_barrier1, NULL, (uint)opts.put_threads);
+    pthread_barrier_init(&put_barrier2, NULL, (uint)opts.put_threads);
 
     sz = (opts.put_threads + opts.cur_threads) * sizeof(*g_ti);
 
@@ -718,12 +720,12 @@ main(int argc, char **argv)
     }
 
     if (opts.headstart) {
-        printf("%d second headstart...\n", opts.headstart);
-        sleep(opts.headstart);
+        printf("%ld second headstart...\n", opts.headstart);
+        sleep((uint)opts.headstart);
     }
 
-    for (i = 0; i < opts.cur_threads; i++) {
-        int j = i + opts.put_threads;
+    for (uint i = 0; i < opts.cur_threads; i++) {
+        ulong j = i + opts.put_threads;
 
         g_ti[j].idx = i;
         atomic_set(&g_ti[j].ops, 0);
