@@ -5,6 +5,7 @@ hse_logging = static_library(
     '@0@-logging'.format(meson.project_name()),
     hse_logging_sources,
     build_config_h,
+    c_args: cc.get_supported_arguments('-Wconversion'),
     include_directories: [
         hse_logging_includes,
         component_root_includes,
