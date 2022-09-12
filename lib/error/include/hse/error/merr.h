@@ -149,7 +149,7 @@ merr_ctx(merr_t merr)
 static HSE_ALWAYS_INLINE int
 merr_lineno(merr_t err)
 {
-    return (err & MERR_LINE_MASK) >> MERR_LINE_SHIFT;
+    return (int)((err & MERR_LINE_MASK) >> MERR_LINE_SHIFT);
 }
 
 /**

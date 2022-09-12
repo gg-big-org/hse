@@ -4,6 +4,7 @@ subdir('lib')
 hse_error = static_library(
     '@0@-error'.format(meson.project_name()),
     hse_error_sources,
+    c_args: cc.get_supported_arguments('-Wconversion'),
     include_directories: [
         component_root_includes,
         hse_error_includes,

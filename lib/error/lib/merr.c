@@ -24,8 +24,8 @@ extern uint8_t __stop_hse_merr;
 merr_t
 merr_pack(int errno_value, const enum hse_err_ctx ctx, const char *file, int line)
 {
-    merr_t  err = 0;
     int64_t off;
+    merr_t err = 0;
 
     INVARIANT(errno_value >= 0 && errno_value <= INT16_MAX);
     INVARIANT(ctx >= 0 && ctx <= HSE_ERR_CTX_MAX);
@@ -57,13 +57,13 @@ merr_pack(int errno_value, const enum hse_err_ctx ctx, const char *file, int lin
 const char *
 merr_file(merr_t err)
 {
+    int32_t off;
     const char *file;
-    int32_t     off;
 
-    if (err == 0 || err == -1)
+    if (err == 0)
         return NULL;
 
-    off = (int64_t)(err & MERR_FILE_MASK) >> MERR_FILE_SHIFT;
+    off = (int32_t)((int64_t)(err & MERR_FILE_MASK) >> MERR_FILE_SHIFT);
     if (off == 0)
         return NULL;
 
