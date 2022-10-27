@@ -84,6 +84,14 @@ memlcpq(const void *s1, const void *s2, size_t len)
     const uint64_t *s2q = s2;
     const uint64_t *end;
 
+#if !__amd64__
+    /* If either operand is not at least 8-byte aligned then
+     * use memlcp() to avoid an unaligned address exception.
+     */
+    if (((uintptr_t)s1 | (uintptr_t)s2) & 0x3u)
+        return memlcp(s1, s2, len) & ~0x3u;
+#endif
+
     end = s1q + (len / 8);
 
     while (s1q < end && *s1q == *s2q++)
