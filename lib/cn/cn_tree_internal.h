@@ -152,6 +152,7 @@ struct cn_tree_node {
     struct list_head     tn_link;
     size_t               tn_split_size;
     uint64_t             tn_split_ns;
+    atomic_bool          tn_readers;
 
     struct list_head     tn_kvset_list HSE_L1D_ALIGNED;
     u64                  tn_update_incr_dgen;

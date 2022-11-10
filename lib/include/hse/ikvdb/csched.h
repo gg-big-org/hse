@@ -58,7 +58,9 @@ enum cn_rule {
     CN_RULE_IDLE_TOMB,      /* idle leaf, mostly tombs */
     CN_RULE_SCATTERF,       /* vgroup scatter remediation (full node) */
     CN_RULE_SCATTERP,       /* vgroup scatter remediation (partial node) */
-    CN_RULE_GARBAGE,        /* leaf garbage (reducing space amp) */
+    CN_RULE_GARBAGE,        /* full-node garbage (reducing space amp) */
+    CN_RULE_KGARBAGE,       /* key garbage (reducing space amp) */
+    CN_RULE_VGARBAGE,       /* value garbage (reducing space amp) */
     CN_RULE_SPLIT,          /* big leaf (near split threshold, split in progress) */
     CN_RULE_LSPLIT,         /* left node kvset after a split */
     CN_RULE_RSPLIT,         /* right ndoe kvset after a split */
@@ -106,6 +108,10 @@ cn_rule2str(enum cn_rule rule)
         return "scatp";
     case CN_RULE_GARBAGE:
         return "garb";
+    case CN_RULE_KGARBAGE:
+        return "kgarb";
+    case CN_RULE_VGARBAGE:
+        return "vgarb";
     case CN_RULE_SPLIT:
         return "split";
     case CN_RULE_LSPLIT:

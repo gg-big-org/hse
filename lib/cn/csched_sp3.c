@@ -5,6 +5,7 @@
 
 #define MTF_MOCK_IMPL_csched_sp3
 
+#include <math.h>
 #include <bsd/string.h>
 #include <sys/resource.h>
 
@@ -341,33 +342,16 @@ qthreads(struct sp3 *sp, uint qnum)
 static inline double
 safe_div(double numer, double denom)
 {
-    return denom == 0.0 ? 0.0 : numer / denom;
+    if (fabs(denom) < 1)
+        return numer;
+
+    return numer / denom;
 }
 
 static inline double
 scale2dbl(u64 samp)
 {
     return (1.0 / SCALE) * samp;
-}
-
-static inline uint
-samp_est(struct cn_samp_stats *s, uint scale)
-{
-    return scale * safe_div(s->l_alen + s->l_vgarb, s->l_good);
-}
-
-static inline uint
-samp_pct_leaves(struct cn_samp_stats *s, uint scale)
-{
-    return scale * safe_div(s->l_alen, s->r_alen + s->l_alen);
-}
-
-static inline uint
-samp_pct_garbage(struct cn_samp_stats *s, uint scale)
-{
-    assert(s->l_alen >= s->l_good);
-
-    return scale * safe_div(s->l_alen + s->l_vgarb - s->l_good, s->l_alen + s->l_vgarb);
 }
 
 static void
@@ -863,7 +847,7 @@ sp3_dirty_node_locked(struct sp3 *sp, struct cn_tree_node *tn)
             struct cn_tree_node *left;
             uint64_t weight;
 
-            garbage = samp_pct_garbage(&tn->tn_samp, 100);
+            garbage = cn_samp_pct_garbage(&tn->tn_samp, 100);
             scatter = cn_tree_node_scatter(tn);
 
             /* Leaf nodes sorted by vgroup scatter and garbage.
@@ -1252,6 +1236,16 @@ sp3_trees_add(struct sp3 *sp)
 
         rmlock_rlock(&tree->ct_lock, &lock);
         cn_tree_foreach_node(tn, tree) {
+            const uint64_t sz = cn_ns_alen(&tn->tn_ns);
+
+            if (sz < (1ul << 30))
+                tn->tn_split_size = roundup(sz + 1, (128ul << 30));
+            if (tn->tn_split_size < sz)
+                tn->tn_split_size = roundup(sz, (1ul << 30));
+
+            tn->tn_split_ns = get_time_ns() + 30 * NSEC_PER_SEC;
+            tn->tn_split_ns += (tn->tn_split_ns % 1048576) * 32;
+
             sp3_node_link_all(sp, tn2spn(tn));
             sp3_dirty_node_locked(sp, tn);
         }
@@ -1482,6 +1476,12 @@ sp3_comp_thread_name(
         break;
     case CN_RULE_GARBAGE:
         r = "gb";
+        break;
+    case CN_RULE_KGARBAGE:
+        r = "gk";
+        break;
+    case CN_RULE_VGARBAGE:
+        r = "gv";
         break;
     case CN_RULE_LENGTH_MIN:
         r = "ls";
@@ -1930,6 +1930,17 @@ sp3_tree_shape_check(struct sp3 *sp)
                     lsiz_node = tn;
                     lsiz = pcap;
                 }
+            }
+
+            if (atomic_read(&tn->tn_readers)) {
+                if (!tn->tn_ss_splitting) {
+                    const size_t split_min = (size_t)tree->rp->cn_split_size << 30;
+
+                    if (tn->tn_split_size > split_min && get_time_ns() > tn->tn_split_ns)
+                        tn->tn_split_size = max_t(size_t, tn->tn_split_size / 2, split_min);
+                }
+
+                atomic_set(&tn->tn_readers, false);
             }
         }
         rmlock_runlock(lock);
@@ -2410,10 +2421,10 @@ sp3_update_samp(struct sp3 *sp)
     struct cn_samp_stats targ;
 
     sp3_samp_target(sp, &targ);
-    sp->samp_targ = samp_est(&targ, SCALE);
-    sp->lpct_targ = samp_pct_leaves(&targ, SCALE);
+    sp->samp_targ = cn_samp_est(&targ, SCALE);
+    sp->lpct_targ = cn_samp_pct_leaves(&targ, SCALE);
 
-    sp->samp_curr = samp_est(&sp->samp, SCALE);
+    sp->samp_curr = cn_samp_est(&sp->samp, SCALE);
 
     /* Use low/high water marks to enable/disable garbage collection. */
     if (sp->samp_reduce) {

@@ -664,7 +664,7 @@ sp3_work_wtype_garbage(
     struct cn_tree_node *tn = spn2tn(spn);
     struct kvset_list_entry *le;
     struct list_head *head;
-    uint kvsets;
+    uint kvsets, npct;
 
     /* First check to see if the idle node compaction logic
      * can perform a lightweight garbage collection.
@@ -675,22 +675,51 @@ sp3_work_wtype_garbage(
         return kvsets;
     }
 
-    /* There is no low-hanging fruit, so until we have zcompact
-     * we must issue a heavy-weight kv-compaction.
-     */
     head = &tn->tn_kvset_list;
     *mark = list_last_entry_or_null(head, typeof(*le), le_link);
     *action = CN_ACTION_COMPACT_KV;
     *rule = CN_RULE_GARBAGE;
-    ev_debug(1);
 
     kvsets = cn_ns_kvsets(&tn->tn_ns);
+    if (kvsets < 1)
+        return 0;
+
+    npct = cn_samp_pct_garbage(&tn->tn_samp, 100);
+
+    /* Successive k-compaction can generate a single kvset with excess
+     * garbage.  Here we search for a single kvset which alone accounts
+     * for more than 50% of the entire node's garbage.  If found, we
+     * kv-compact just that node rather than the entire node in order
+     * to avoid unnecessary write amp.
+     */
+    list_for_each_entry_reverse(le, head, le_link) {
+        const struct kvset_stats *kst = kvset_statsp(le->le_kvset);
+        uint kpct;
+
+        kpct = (100 * kst->kst_vgarb) / (kst->kst_kwlen + kst->kst_vwlen);
+
+        if (kpct * 2 > npct) {
+            log_info("node %lu %u: npct %u, kpct %u, kwlen %lu, vwlen %lu, vgarb %lu",
+                     tn->tn_nodeid, kvsets, npct, kpct,
+                     kst->kst_kwlen, kst->kst_vwlen, kst->kst_vgarb);
+            *rule = CN_RULE_VGARBAGE;
+            *mark = le;
+            ev_debug(1);
+            return 1;
+        }
+    }
+
     if (kvsets > thresh->lcomp_runlen_max) {
         *action = CN_ACTION_COMPACT_K;
+        *rule = CN_RULE_KGARBAGE;
         ev_debug(1);
         return min_t(uint, kvsets, thresh->llen_runlen_max);
     }
 
+    /* There is no low-hanging fruit, so until we have zcompact
+     * we must issue a full-node kv-compaction.
+     */
+    ev_debug(1);
     return min_t(uint, kvsets, thresh->lcomp_runlen_max);
 }
 
@@ -760,7 +789,10 @@ sp3_work_wtype_length(
     uint keys_max = thresh->lcomp_split_keys / 2;
     uint runlen_min = thresh->llen_runlen_min;
     uint runlen_max = thresh->llen_runlen_max;
-    uint kvsets;
+    uint kvsets, adjust;
+
+    adjust = atomic_read(&tn->tn_readers) ? 0 : 3;
+    runlen_max += adjust;
 
     kvsets = cn_ns_kvsets(&tn->tn_ns);
 
@@ -812,6 +844,7 @@ sp3_work_wtype_length(
                 const uint32_t tmp = kvset_get_compc(le->le_kvset);
 
                 if (compc != tmp || stats->kst_keys > keys_max) {
+                    runlen_min += tmp ? 0 : adjust;
                     compc = tmp;
                     *mark = le;
                     runlen = 0;
