@@ -54,6 +54,7 @@
  * @c0ms_wq:            workqueue for c0kvms_destroy() offload
  * @c0ms_destroy_work:  work struct for c0kvms_destroy() offload
  * @c0ms_refcnt:        used to manage the lifetime of the kvms
+ * @c0ms_ctime:         creation time
  * @c0ms_c0snr_cur:     current offset into c0snr memory pool
  * @c0ms_c0snr_max:     max elements in c0snr memory pool
  * @c0ms_c0snr_base:    base of c0snr memory pool dedicated
@@ -80,6 +81,7 @@ struct c0_kvmultiset_impl {
     struct work_struct       c0ms_destroy_work;
 
     atomic_int   c0ms_refcnt HSE_L1D_ALIGNED;
+    uint64_t     c0ms_ctime;
 
     atomic_ulong c0ms_c0snr_cur HSE_ACP_ALIGNED;
     size_t       c0ms_c0snr_max HSE_L1D_ALIGNED;
@@ -756,6 +758,7 @@ c0kvms_create(u32 num_sets, atomic_ulong *kvdb_seq, void * _Atomic *stashp, stru
     kvms->c0ms_wq = NULL;
 
     atomic_set(&kvms->c0ms_refcnt, 1); /* birth reference */
+    kvms->c0ms_ctime = get_time_ns();
 
     atomic_set(&kvms->c0ms_c0snr_cur, 0);
     kvms->c0ms_c0snr_max = HSE_C0KVMS_C0SNR_MAX;
@@ -990,6 +993,14 @@ uint64_t
 c0kvms_gen_current(void)
 {
     return atomic_read(&c0kvms_gen);
+}
+
+uint64_t
+c0kvms_ctime(const struct c0_kvmultiset *handle)
+{
+    const struct c0_kvmultiset_impl *self = c0_kvmultiset_h2r(handle);
+
+    return self->c0ms_ctime;
 }
 
 void

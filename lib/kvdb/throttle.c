@@ -443,6 +443,9 @@ throttle_update(struct throttle *self)
         }
     }
 
+    if (self->thr_delay < 128)
+        self->thr_delay = 128;
+
     perfc_set(&self->thr_sleep_perfc, PERFC_BA_THR_SVAL, self->thr_delay);
 
     self->thr_cycles++;

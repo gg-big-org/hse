@@ -45,7 +45,7 @@
 static void
 c0sk_adjust_throttling(struct c0sk_impl *self, int amt)
 {
-    const uint sensorv[] = { 0, 0, 300, 700, 900, 1000, 1100, 1300, 1500, 1700 };
+    const uint sensorv[] = { 0, 100, 300, 700, 900, 1000, 1100, 1300, 1500, 1700 };
     const struct kvdb_rparams *rp = self->c0sk_kvdb_rp;
     uint finlat, new;
     uint tfill = 0;
@@ -1088,6 +1088,14 @@ c0sk_queue_ingest(struct c0sk_impl *self, struct c0_kvmultiset *old)
     c0sk_ingest_tune(self);
 
     stashp = HSE_LIKELY(atomic_read(&self->c0sk_replaying) == 0) ? &self->c0sk_stash : NULL;
+
+    if (self->c0sk_ingest_width > HSE_C0_INGEST_WIDTH_MIN &&
+        jclock_ns > c0kvms_ctime(old) + NSEC_PER_SEC * 90) {
+        self->c0sk_ingest_width--;
+    } else if (self->c0sk_ingest_width < self->c0sk_ingest_width_max &&
+               jclock_ns < c0kvms_ctime(old) + NSEC_PER_SEC * 30) {
+        self->c0sk_ingest_width++;
+    }
 
     err = c0kvms_create(self->c0sk_ingest_width, self->c0sk_kvdb_seq, stashp, &new);
     if (!err) {
