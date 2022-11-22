@@ -16,9 +16,9 @@
 #define HSE_C0_CHEAP_SZ_DFLT        (128ul << 20)
 #define HSE_C0_CHEAP_SZ_MAX         (256ul << 20)
 
-#define HSE_C0_INGEST_WIDTH_MIN     (8)
-#define HSE_C0_INGEST_WIDTH_DFLT    (37)
-#define HSE_C0_INGEST_WIDTH_MAX     (37)
+#define HSE_C0_INGEST_WIDTH_MIN     (13)
+#define HSE_C0_INGEST_WIDTH_DFLT    (31)
+#define HSE_C0_INGEST_WIDTH_MAX     (31)
 
 #define HSE_C0_INGEST_THREADS_MIN   (1)
 #define HSE_C0_INGEST_THREADS_DFLT  (3)

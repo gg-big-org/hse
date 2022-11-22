@@ -35,7 +35,7 @@ c0_ingest_work_fini(struct c0_ingest_work *w)
 
     /* GCOV_EXCL_START */
 
-    if (w->t0 > 0) {
+    if (w->c0iw_debug) {
         struct c0_usage *u = &w->c0iw_usage;
 
         w->t3 = (w->t3 > w->t0) ? w->t3 : w->t0;
@@ -49,7 +49,7 @@ c0_ingest_work_fini(struct c0_ingest_work *w)
             "rcu %lu queue %lu bhprep+bldrs %lu "
             "merge_loop1 %lu merge_loop2 %lu "
             "lc_finish %lu cn_finish %lu bldr_destroy %lu "
-            "serialize_wait %lu ingestv %lu total %lu",
+            "serialize %lu ingestv %lu release %lu total %lu",
             (ulong)w->gen,
             (ulong)w->gencur,
             w->c0iw_usage.u_count,
@@ -58,17 +58,18 @@ c0_ingest_work_fini(struct c0_ingest_work *w)
             (ulong)u->u_tombs,
             (ulong)u->u_keyb / 1024,
             (ulong)u->u_valb / 1024,
-            (ulong)(w->c0iw_tenqueued - w->c0iw_tingesting) / 1000,
-            (ulong)(w->t0 - w->c0iw_tenqueued) / 1000,
-            (ulong)(w->t3 - w->t0) / 1000,
-            (ulong)(w->t4 - w->t3) / 1000,
-            (ulong)(w->t5 - w->t4) / 1000,
-            (ulong)(w->t6 - w->t5) / 1000,
-            (ulong)(w->t7 - w->t6) / 1000,
-            (ulong)(w->t8 - w->t7) / 1000,
-            (ulong)(w->t9 - w->t8) / 1000,
-            (ulong)(w->t10 - w->t9) / 1000,
-            (ulong)(w->t10 - w->t0) / 1000);
+            (ulong)(w->c0iw_tenqueued - w->c0iw_tingesting) / 1000000,
+            (ulong)(w->t0 - w->c0iw_tenqueued) / 1000000,
+            (ulong)(w->t3 - w->t0) / 1000000,
+            (ulong)(w->t4 - w->t3) / 1000000,
+            (ulong)(w->t5 - w->t4) / 1000000,
+            (ulong)(w->t6 - w->t5) / 1000000,
+            (ulong)(w->t7 - w->t6) / 1000000,
+            (ulong)(w->t8 - w->t7) / 1000000,
+            (ulong)(w->t9 - w->t8) / 1000000,
+            (ulong)(w->t10 - w->t9) / 1000000,
+            (ulong)(w->t11 - w->t10) / 1000000,
+            (ulong)(w->t11 - w->t0) / 1000000);
     }
 
     /* GCOV_EXCL_STOP */

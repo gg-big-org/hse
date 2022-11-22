@@ -49,11 +49,12 @@ throttle_init(struct throttle *self, struct kvdb_rparams *rp, const char *kvdb_a
     snprintf(group, sizeof(group), "kvdbs/%s", kvdb_alias);
 
     memset(self, 0, sizeof(*self));
-    spin_lock_init(&self->thr_lock);
     self->thr_rp = rp;
 
-    for (i = 0; i < THROTTLE_SENSOR_CNT; i++)
+    for (i = 0; i < THROTTLE_SENSOR_CNT; i++) {
         atomic_set(&self->thr_sensorv[i].ts_sensor, 0);
+        atomic_set(&self->thr_sensorv[i].ts_rate, ULONG_MAX);
+    }
 
     perfc_alloc(throttle_sen_perfc, group, "set", rp->perfc_level, &self->thr_sensor_perfc);
     perfc_alloc(throttle_sleep_perfc, group, "set", rp->perfc_level, &self->thr_sleep_perfc);
@@ -65,6 +66,7 @@ throttle_init_params(struct throttle *self, struct kvdb_rparams *rp)
     u32 time_ms;
 
     self->thr_delay = rp->throttle_init_policy;
+    self->thr_rate = throttle_raw_to_rate(self->thr_delay);
 
     if (self->thr_rp->throttle_debug_intvl_s == 0) {
         log_warn("Invalid setting for throttle_debug_intvl_s: %u, using 1",
@@ -288,12 +290,16 @@ throttle_switch_state(struct throttle *self, enum throttle_state state, uint max
     }
 }
 
-uint
+uint64_t
 throttle_update(struct throttle *self)
 {
     struct throttle_mavg *mavg = &self->thr_mavg;
     u32                   max_val = 0;
     u64                   debug = self->thr_rp->throttle_debug;
+    ulong rate_max, rate;
+    uint64_t delay_max;
+
+    rate_max = ULONG_MAX;
 
     for (int i = 0; i < THROTTLE_SENSOR_CNT; i++) {
         u32  tmp = atomic_read(&self->thr_sensorv[i].ts_sensor);
@@ -302,15 +308,15 @@ throttle_update(struct throttle *self)
         tmp = min_t(uint, tmp, 2 * THROTTLE_SENSOR_SCALE);
 
         switch (i) {
-            case THROTTLE_SENSOR_CNROOT:
-                cidx = PERFC_BA_THSR_CNROOT;
-                break;
-            case THROTTLE_SENSOR_C0SK:
-                cidx = PERFC_BA_THSR_C0SK;
-                break;
-            case THROTTLE_SENSOR_WAL:
-                cidx = PERFC_BA_THSR_WAL;
-                break;
+        case THROTTLE_SENSOR_CNROOT:
+            cidx = PERFC_BA_THSR_CNROOT;
+            break;
+        case THROTTLE_SENSOR_C0SK:
+            cidx = PERFC_BA_THSR_C0SK;
+            break;
+        case THROTTLE_SENSOR_WAL:
+            cidx = PERFC_BA_THSR_WAL;
+            break;
         }
 
         /* Ignore csched sensor while calculating mavg. */
@@ -319,6 +325,10 @@ throttle_update(struct throttle *self)
 
         assert(cidx != UINT_MAX);
         perfc_set(&self->thr_sensor_perfc, cidx, tmp);
+
+        rate = atomic_read(&self->thr_sensorv[i].ts_rate);
+        if (rate < rate_max)
+            rate_max = rate;
     }
 
     perfc_set(&self->thr_sensor_perfc, PERFC_BA_THSR_MAX, max_val);
@@ -443,20 +453,42 @@ throttle_update(struct throttle *self)
         }
     }
 
-    if (self->thr_delay < 128)
-        self->thr_delay = 128;
+    if (rate_max < UINT64_MAX) {
+        if (self->thr_rate < UINT64_MAX) {
+            if (rate_max > self->thr_rate) {
+                self->thr_rate = (self->thr_rate * 511 + rate_max) / 512;
+                rate_max = self->thr_rate;
+            }
+            else if (rate_max < self->thr_rate) {
+                self->thr_rate = (self->thr_rate * 255 + rate_max) / 256;
+                rate_max = self->thr_rate;
+            }
+        } else {
+            self->thr_rate = rate_max;
+        }
+    }
 
-    perfc_set(&self->thr_sleep_perfc, PERFC_BA_THR_SVAL, self->thr_delay);
+    rate = throttle_raw_to_rate(self->thr_delay);
+    if (rate_max > 0) {
+        delay_max = (500000ul * THROTTLE_DELAY_MAX) / rate_max;
+        if (self->thr_delay > delay_max)
+            delay_max = self->thr_delay;
+    } else {
+        delay_max = self->thr_delay;
+    }
+
+    perfc_set(&self->thr_sleep_perfc, PERFC_BA_THR_SVAL, delay_max);
 
     self->thr_cycles++;
-    if (debug & THROTTLE_DEBUG_DELAYV) {
+
+    if (HSE_UNLIKELY(debug & THROTTLE_DEBUG_DELAYV)) {
         u32 debug_intvl_cycles = 40U * self->thr_rp->throttle_debug_intvl_s;
 
         if (self->thr_cycles % debug_intvl_cycles == 0)
             throttle_debug(self);
     }
 
-    return self->thr_delay;
+    return (rate > rate_max) ? rate_max : rate;
 }
 
 void

@@ -864,7 +864,7 @@ c0kvms_destroy(struct c0_kvmultiset_impl *mset)
 
     /* Must destroy c0ms_ingest_work before c0ms_set[0].
      */
-    if (mset->c0ms_ingest_work && mset->c0ms_ingest_work->t0 > 0)
+    if (mset->c0ms_ingest_work && mset->c0ms_ingest_work->c0iw_debug)
         c0kvms_usage(&mset->c0ms_handle, &mset->c0ms_ingest_work->c0iw_usage);
 
     c0_ingest_work_fini(mset->c0ms_ingest_work);

@@ -93,7 +93,8 @@ enum {
  * implementation of 'struct throttle'.
  */
 struct throttle_sensor {
-    atomic_int ts_sensor;
+    atomic_int   ts_sensor;
+    atomic_ulong ts_rate;
 } HSE_L1D_ALIGNED;
 
 static inline void
@@ -106,6 +107,18 @@ static inline int
 throttle_sensor_get(struct throttle_sensor *ts)
 {
     return atomic_read(&ts->ts_sensor);
+}
+
+static inline void
+throttle_sensor_rate_set(struct throttle_sensor *ts, ulong rate)
+{
+    atomic_set(&ts->ts_rate, rate);
+}
+
+static inline ulong
+throttle_sensor_rate_get(struct throttle_sensor *ts)
+{
+    return atomic_read(&ts->ts_rate);
 }
 
 enum throttle_state { THROTTLE_NO_CHANGE, THROTTLE_DECREASE, THROTTLE_INCREASE };
@@ -129,10 +142,8 @@ struct throttle_mavg {
 
 /**
  * struct throttle - throttle state
- * @thr_next:           time at which to recompute %thr_pct (nsecs)
- * @thr_pct:            percentage of requests not to throttle
- * @thr_delay:      raw throttle delay amount
- * @thr_lock:           lock for updating %thr_pct
+ * @thr_delay:          raw throttle delay amount
+ * @thr_rate:           throttle rate limit
  * @thr_mavg:           struct to compute mavg
  * @thr_reduce_sum:     sum to compute cumulative mavg while reducing sleep
  * @thr_delay_min:      minimum sleep value to use (updated every lmax_cycles)
@@ -159,10 +170,8 @@ struct throttle_mavg {
  * @thr_sensorv:        vector of throttle sensors
  */
 struct throttle {
-    atomic_int           thr_pct;
-    atomic_ulong         thr_next;
     uint                 thr_delay;
-    spinlock_t           thr_lock;
+    uint64_t             thr_rate;
 
     struct throttle_mavg thr_mavg HSE_L1D_ALIGNED;
     ulong                thr_reduce_sum;
@@ -201,7 +210,7 @@ throttle_init_params(struct throttle *self, struct kvdb_rparams *rp);
 void
 throttle_fini(struct throttle *self);
 
-uint
+uint64_t
 throttle_update(struct throttle *self);
 
 static inline uint

@@ -56,14 +56,20 @@ struct c0_ingest_work {
     BIN_HEAP_DEFINE(c0iw_kvms_minheap, HSE_C0_INGEST_WIDTH_MAX);
     BIN_HEAP_DEFINE(c0iw_lc_minheap, LC_SOURCE_CNT_MAX);
 
+    uint64_t c0iw_finish_tnext;
+    uint64_t c0iw_finish_tstart;
+    ulong    c0iw_finish_oublock_start;
+    ulong    c0iw_k2vpct;
+
     struct c0_usage c0iw_usage;
     u64             c0iw_tenqueued;
     u64             c0iw_tingesting;
 
     /* Debug stats produced by c0_ingest_worker().
      */
-    u64 t0, t3, t4, t5, t6, t7, t8, t9, t10;
+    u64 t0, t3, t4, t5, t6, t7, t8, t9, t10, t11;
     u64 gencur, gen;
+    bool c0iw_debug;
 
     /* Establishing view for ingest */
     u64 c0iw_ingest_max_seqno;

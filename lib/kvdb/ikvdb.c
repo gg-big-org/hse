@@ -812,24 +812,16 @@ static void
 ikvdb_throttle_task(struct work_struct *work)
 {
     struct ikvdb_impl *self;
-    uint64_t tclamp;
 
     pthread_setname_np(pthread_self(), "hse_throttle");
 
     self = container_of(work, struct ikvdb_impl, ikdb_throttle_work);
-    tclamp = get_time_ns() + NSEC_PER_SEC * 20;
 
     while (!self->ikdb_work_stop) {
         uint64_t tstart = get_time_ns();
         uint64_t rate;
-        uint raw;
 
-        raw = throttle_update(&self->ikdb_throttle);
-
-        rate = throttle_raw_to_rate(raw);
-        if (rate > 200e6 && tstart < tclamp)
-            rate = 200e6;
-
+        rate = throttle_update(&self->ikdb_throttle);
         ikvdb_rate_limit_set(self, rate);
 
         end_stats_work();

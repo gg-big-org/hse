@@ -3,6 +3,7 @@
  * Copyright (C) 2015-2022 Micron Technology, Inc.  All rights reserved.
  */
 
+#include <sys/resource.h>
 #include <urcu/rculist.h>
 
 #include <hse/util/platform.h>
@@ -35,6 +36,13 @@
 #include "c0sk_internal.h"
 #include "c0_ingest_work.h"
 
+static inline bool
+c0sk_isslow(struct c0sk_impl *self)
+{
+    return (self->c0sk_ingest_finratemax < 900000000);
+}
+
+
 /* The c0sk throttle is used to try and prevent a large backlog of finalized
  * c0kvms waiting to be spilled, as a large backlog is a good indicator that
  * there are currently insufficient resources (i.e., cpu and media bandwidth)
@@ -45,73 +53,35 @@
 static void
 c0sk_adjust_throttling(struct c0sk_impl *self, int amt)
 {
-    const uint sensorv[] = { 0, 100, 300, 700, 900, 1000, 1100, 1300, 1500, 1700 };
-    const struct kvdb_rparams *rp = self->c0sk_kvdb_rp;
-    uint finlat, new;
-    uint tfill = 0;
+    //const struct kvdb_rparams *rp = self->c0sk_kvdb_rp;
+    HSE_MAYBE_UNUSED uint tfill = UINT_MAX;
     int cnt;
 
     if (!self->c0sk_sensor)
         return;
 
-    finlat = self->c0sk_ingest_finlat;
-    cnt = self->c0sk_kvmultisets_cnt;
-
-    /* Throttle heavily until the first ingest completes.
-     */
-    if (finlat == UINT_MAX && cnt > 0) {
-        new = 1000 + ((cnt / 2) + 1) * 100;
-        throttle_sensor_set(self->c0sk_sensor, new);
-        return;
-    }
-
-    /* Use the ingest finish latency (i.e., the running average time it takes
-     * to process and write k/v tuples to media) to adjust the hwm to try and
-     * maintain a max backlog of between 2.9 and 5.2 c0kvms (based upon the
-     * default value of throttle_c0_hi_th=3.5).
-     */
-
-    /* If (amt > 0) it means a new ingest was enqueued, so the time taken
-     * to fill the kvms buffer is now minus the last time we did this...
-     */
     if (amt > 0) {
         tfill = (jclock_ns - self->c0sk_ingest_ctime) / 1000000;
         self->c0sk_ingest_ctime = jclock_ns;
     }
 
-    /* Adjust the throttle depending upon the kvms backlog and whether we
-     * are adding to or removing from the backlog.  The backlog of inflight
-     * ingests is always (cnt - 1), where "cnt" is used to select throttle
-     * sensor.  Use the ingest finish latency (i.e., the running average
-     * time it takes to process and write k/v tuples to media) and the
-     * fill rate to increase or decrease the sensor value.
+    /* Wait until the first ingest completes.
      */
-    if ((amt < 0 && (cnt + amt) < 2) || cnt < 1) {
-        cnt = 0;
-    } else if (amt > 0 && (cnt + amt) == 2) {
-        if (tfill < finlat * 110 / 100 || finlat > 8000) {
-            if (tfill < finlat * 90 / 100) {
-                cnt = 3; /* (fill rate > ingest rate), high throttle */
-            } else {
-                cnt = 2; /* (fill rate == ingest rate), low throttle */
-            }
-        } else {
-            cnt = 0; /* (fill rate < ingest rate), disengage throttle */
-        }
-    } else {
-        cnt += amt; /* normal kvms count based throttling */
+    if (self->c0sk_ingest_finratemax == 0)
+        return;
 
-        if (finlat > 8000 && cnt > rp->c0_ingest_threads)
-            cnt++;
+    cnt = self->c0sk_kvmultisets_cnt;
+
+    if (c0sk_isslow(self)) {
+        if (cnt == 1 && amt > 0)
+            throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finrate);
+        else if (cnt == 2 && amt < 0)
+            throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finratemax);
+    } else {
+        throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finrate);
     }
 
-    /* Use sensor trigger values from throttle.c, where values of 1000
-     * and above increase throttling, and values below 1000 decrease
-     * throttling faster inversely proportional to the value.
-     */
-    new = (cnt < NELEM(sensorv)) ? sensorv[cnt] : 1800;
-
-    throttle_sensor_set(self->c0sk_sensor, new);
+    throttle_sensor_set(self->c0sk_sensor, cnt * 50);
 }
 
 static uint64_t
@@ -310,6 +280,7 @@ c0sk_cningest_cb(void *rock, struct bonsai_kv *bkv, struct bonsai_val *vlist)
     struct cn *            cn = c0sk->c0sk_cnv[skidx];
     struct kvset_builder **kvbldrs = ingest->c0iw_bldrs;
     struct kvset_builder * bldr = kvbldrs[skidx];
+    ulong now;
 
     assert(bkv);
     assert(vlist);
@@ -369,6 +340,45 @@ c0sk_cningest_cb(void *rock, struct bonsai_kv *bkv, struct bonsai_val *vlist)
     err = kvset_builder_add_key(bldr, &ko);
     if (ev(err))
         return err;
+
+    now = jclock_ns;
+    if (now > ingest->c0iw_finish_tnext) {
+        struct rusage ru;
+        ulong finrate, rate;
+        uint n;
+
+        err = kvdb_health_check(c0sk->c0sk_kvdb_health, KVDB_HEALTH_FLAG_ALL);
+        if (err)
+            return err;
+
+        ingest->c0iw_finish_tnext = now + NSEC_PER_SEC;
+
+        getrusage(RUSAGE_THREAD, &ru);
+        rate = (ru.ru_oublock - ingest->c0iw_finish_oublock_start) * 512 * NSEC_PER_SEC;
+        rate /= (now - ingest->c0iw_finish_tstart);
+
+        if (rate > 0) {
+            finrate = c0sk->c0sk_ingest_finrate;
+            if (rate < finrate) {
+                ulong msecs = (now - ingest->c0iw_finish_tstart) / 1000000;
+
+                rate = (rate * ingest->c0iw_k2vpct) / 100;
+
+                n = atomic_read(&c0sk->c0sk_ingest_finishing);
+                if (n > 1)
+                    rate = (rate * n * 75) / 100;
+
+                rate = ((finrate * 3000) + rate * (msecs - 3000)) / msecs;
+                if (rate > finrate)
+                    rate = finrate;
+            }
+
+            if (rate > 500000000)
+                rate = roundup(rate, 25000000) - 25000000;
+
+            throttle_sensor_rate_set(c0sk->c0sk_sensor, min_t(ulong, rate, finrate));
+        }
+    }
 
     return 0;
 }
@@ -587,6 +597,8 @@ c0sk_ingest_worker(struct work_struct *work)
     bool                   debug = c0sk->c0sk_kvdb_rp->c0_debug & C0_DEBUG_INGSPILL;
     bool                   accumulate = c0sk->c0sk_kvdb_rp->c0_debug & C0_DEBUG_ACCUMULATE;
     merr_t                 err = 0;
+    struct rusage ru;
+    uint finishing = 0;
 
     /* Ingest everything in the range [min_seq, max_seq]. */
     u64 min_seq = ingest->c0iw_ingest_min_seqno;
@@ -610,10 +622,21 @@ c0sk_ingest_worker(struct work_struct *work)
     if (ev(err))
         goto exit_err;
 
+    c0kvms_usage(kvms, &ingest->c0iw_usage);
+    if (ingest->c0iw_usage.u_keyb > 0) {
+        ingest->c0iw_k2vpct = ingest->c0iw_usage.u_keyb * 100;
+        ingest->c0iw_k2vpct /= (ingest->c0iw_usage.u_keyb + ingest->c0iw_usage.u_valb);
+    }
+    ingest->c0iw_k2vpct += 100;
+
     go = perfc_lat_start(&c0sk->c0sk_pc_ingest);
 
-    if (debug)
-        ingest->t0 = get_time_ns();
+    ingest->t0 = get_time_ns();
+
+    getrusage(RUSAGE_THREAD, &ru);
+    ingest->c0iw_finish_oublock_start = ru.ru_oublock;
+    ingest->c0iw_finish_tstart = ingest->t0;
+    ingest->c0iw_finish_tnext = ingest->c0iw_finish_tstart + NSEC_PER_SEC * 3;
 
     for (i = 0; i < 2; i++) {
         err = bkv_collection_create(&cn_list[i], CN_INGEST_BKV_CNT, &c0sk_cningest_cb, ingest);
@@ -629,8 +652,7 @@ c0sk_ingest_worker(struct work_struct *work)
     if (ev(err))
         goto health_err;
 
-    if (debug)
-        ingest->t3 = get_time_ns();
+    ingest->t3 = get_time_ns();
 
     /* Ensure that all committed txns up to min_seq have finished.
      * TODO: Doesn't finalization make this unnecessary?
@@ -641,8 +663,7 @@ c0sk_ingest_worker(struct work_struct *work)
     if (ev(err))
         goto health_err;
 
-    if (debug)
-        ingest->t4 = get_time_ns();
+    ingest->t4 = get_time_ns();
 
     /* Ingest worker threads must proceed sequentially in ingest order
      * over the following merge section.
@@ -690,9 +711,13 @@ c0sk_ingest_worker(struct work_struct *work)
 
     ingest->t6 = get_time_ns();
 
+    atomic_inc_acq(&c0sk->c0sk_ingest_finishing);
+
     err = bkv_collection_finish_pair(cn_list[0], cn_list[1]);
     if (ev(err))
         goto health_err;
+
+    finishing = atomic_dec_return(&c0sk->c0sk_ingest_finishing);
 
     ingest->t7 = get_time_ns();
 
@@ -719,8 +744,7 @@ exit_err:
             bkv_collection_destroy(cn_list[i]);
     }
 
-    if (debug)
-        ingest->t8 = get_time_ns();
+    ingest->t8 = get_time_ns();
 
     /* Updating cn must be a sequential operation */
     mutex_lock(&c0sk->c0sk_kvms_mutex);
@@ -731,6 +755,8 @@ exit_err:
         cv_wait(&c0sk->c0sk_kvms_cv, &c0sk->c0sk_kvms_mutex, "c0updseq");
     }
     mutex_unlock(&c0sk->c0sk_kvms_mutex);
+
+    ingest->t9 = get_time_ns();
 
     /*
      * The health check in this serialized section prevents out-of-order cN ingests by
@@ -764,27 +790,80 @@ exit_err:
         }
     }
 
-    if (debug)
-        ingest->t9 = get_time_ns();
+    ingest->t10 = get_time_ns();
 
     if (err) {
         log_errx("c0 ingest failed on kvms %p %lu", err, kvms, kvms_gen);
     } else {
-        const uint new = (get_time_ns() - ingest->c0iw_tenqueued) / 1000000;
-        uint old;
-
         if (atomic_read(&c0sk->c0sk_replaying) == 0)
             lc_ingest_seqno_set(lc, max_seq);
 
-        /* Update the running average finish latency (i.e., the time
-         * taken to ingest the kvms) for use in adjusting the throttle.
-         */
-        mutex_lock(&c0sk->c0sk_kvms_mutex);
-        old = c0sk->c0sk_ingest_finlat;
-        if (old == UINT_MAX)
-            old = new * 7;
-        c0sk->c0sk_ingest_finlat = (old + new) / 2;
-        mutex_unlock(&c0sk->c0sk_kvms_mutex);
+        if (ingest->t10 > 0) {
+            uint64_t delta = (ingest->t10 - ingest->c0iw_finish_tstart);
+            ulong rate, orate, wlen, cnt, pct;
+
+            cnt = c0sk->c0sk_kvmultisets_cnt;
+            pct = 0;
+
+            getrusage(RUSAGE_THREAD, &ru);
+            wlen = (ru.ru_oublock - ingest->c0iw_finish_oublock_start) * 512;
+            rate = (wlen * NSEC_PER_SEC) / delta;
+            orate = rate;
+
+            if (rate > 0) {
+                ulong finratemax = c0sk->c0sk_ingest_finratemax;
+                ulong finrate;
+
+                rate = (rate * ingest->c0iw_k2vpct) / 100;
+
+                if (rate > c0sk->c0sk_ingest_finratemax0) {
+                    c0sk->c0sk_ingest_finratemax0 = rate;
+                    if (rate > finratemax)
+                        finratemax = rate;
+                }
+
+                if (cnt < 4) {
+                    if (finishing > 0) {
+                        rate = (rate * (finishing + 1) * 75) / 100;
+                        if (rate > finratemax)
+                            finratemax += 5000000;
+                    }
+                } else if (cnt > 4) {
+                    if (finratemax > c0sk->c0sk_ingest_finratemax0)
+                        finratemax -= 1000000;
+                }
+
+                if (c0sk_isslow(c0sk)) {
+                    pct = (cnt < 13) ? ((13 - cnt) * 100 / 16) : 5;
+                } else {
+                    //pct = (cnt < 20) ? ((20 - cnt) * 100 / 16) : 5;
+                    pct = (cnt < 21) ? ((21 - cnt) * 100 / 16) : 5;
+                }
+
+                finrate = (finratemax * pct) / 100;
+                if (finrate > 500000000)
+                    finrate = roundup(finrate, 25000000) - 25000000;
+                else if (finrate > 20000000)
+                    finrate = roundup(finrate, 5000000) - 5000000;
+
+                c0sk->c0sk_ingest_finrate = finrate;
+                c0sk->c0sk_ingest_finratemax = finratemax;
+            }
+
+            log_info("%3lu %5ld MiB %5lu/%u %5lu MiB/s %6lu %6lu ms  %lu %3lu, %lu %lu/%lu (%lu) %lu",
+                     ingest->c0iw_ingest_order,
+                     wlen >> 20, orate >> 20, finishing, rate >> 20,
+                     delta / 1000000,
+                     (ingest->t10 - ingest->c0iw_tenqueued) / 1000000,
+                     cnt, pct,
+                     c0sk->c0sk_ingest_finrate / 1000000,
+                     c0sk->c0sk_ingest_finratemax / 1000000,
+                     c0sk->c0sk_ingest_finratemax0 / 1000000,
+                     throttle_sensor_rate_get(c0sk->c0sk_sensor) / 1000000,
+                     ingest->c0iw_k2vpct);
+        }
+
+        ingest->c0iw_debug = debug;
     }
 
     /* Releasing mblocks could take several seconds on slow or very busy
@@ -806,9 +885,8 @@ exit_err:
         ingest->c0iw_bldrs[i] = NULL;
     }
 
-    if (debug) {
-        ingest->t10 = get_time_ns();
-
+    if (ingest->c0iw_debug) {
+        ingest->t11 = get_time_ns();
         ingest->gen = kvms_gen;
         ingest->gencur = c0kvms_gen_current();
     }
