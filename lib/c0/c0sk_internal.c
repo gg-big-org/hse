@@ -54,30 +54,25 @@ static void
 c0sk_adjust_throttling(struct c0sk_impl *self, int amt)
 {
     //const struct kvdb_rparams *rp = self->c0sk_kvdb_rp;
-    HSE_MAYBE_UNUSED uint tfill = UINT_MAX;
     int cnt;
 
     if (!self->c0sk_sensor)
         return;
 
-    if (amt > 0) {
-        tfill = (jclock_ns - self->c0sk_ingest_ctime) / 1000000;
-        self->c0sk_ingest_ctime = jclock_ns;
-    }
-
     /* Wait until the first ingest completes.
      */
-    if (self->c0sk_ingest_finratemax == 0)
+    if (self->c0sk_ingest_finratemax == 0) {
+        throttle_sensor_set(self->c0sk_sensor, 1000);
         return;
+    }
 
     cnt = self->c0sk_kvmultisets_cnt;
 
-    if (c0sk_isslow(self)) {
-        if (cnt == 1 && amt > 0)
-            throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finrate);
-        else if (cnt == 2 && amt < 0)
-            throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finratemax);
-    } else {
+    if (cnt == 1 && amt > 0) {
+        throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_adjrate);
+    } else if (cnt == 2 && amt < 0) {
+        throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_adjrate);
+    } else if (!c0sk_isslow(self)) {
         throttle_sensor_rate_set(self->c0sk_sensor, self->c0sk_ingest_finrate);
     }
 
@@ -369,14 +364,14 @@ c0sk_cningest_cb(void *rock, struct bonsai_kv *bkv, struct bonsai_val *vlist)
                     rate = (rate * n * 75) / 100;
 
                 rate = ((finrate * 3000) + rate * (msecs - 3000)) / msecs;
-                if (rate > finrate)
-                    rate = finrate;
             }
 
             if (rate > 500000000)
                 rate = roundup(rate, 25000000) - 25000000;
 
-            throttle_sensor_rate_set(c0sk->c0sk_sensor, min_t(ulong, rate, finrate));
+            rate = (throttle_sensor_rate_get(c0sk->c0sk_sensor) + rate) / 2;
+
+            throttle_sensor_rate_set(c0sk->c0sk_sensor, rate);
         }
     }
 
@@ -799,16 +794,17 @@ exit_err:
             lc_ingest_seqno_set(lc, max_seq);
 
         if (ingest->t10 > 0) {
-            uint64_t delta = (ingest->t10 - ingest->c0iw_finish_tstart);
-            ulong rate, orate, wlen, cnt, pct;
+            const uint64_t tspill = (ingest->t7 - ingest->c0iw_finish_tstart);
+            const uint64_t tingest = (ingest->t10 - ingest->c0iw_finish_tstart);
+            ulong rate, rspill, wlen, cnt, pct;
 
             cnt = c0sk->c0sk_kvmultisets_cnt;
             pct = 0;
 
             getrusage(RUSAGE_THREAD, &ru);
             wlen = (ru.ru_oublock - ingest->c0iw_finish_oublock_start) * 512;
-            rate = (wlen * NSEC_PER_SEC) / delta;
-            orate = rate;
+            rate = (wlen * NSEC_PER_SEC) / (tspill + (tingest - tspill) / 3);
+            rspill = rate;
 
             if (rate > 0) {
                 ulong finratemax = c0sk->c0sk_ingest_finratemax;
@@ -836,11 +832,12 @@ exit_err:
                 if (c0sk_isslow(c0sk)) {
                     pct = (cnt < 13) ? ((13 - cnt) * 100 / 16) : 5;
                 } else {
-                    //pct = (cnt < 20) ? ((20 - cnt) * 100 / 16) : 5;
                     pct = (cnt < 21) ? ((21 - cnt) * 100 / 16) : 5;
                 }
 
                 finrate = (finratemax * pct) / 100;
+                finrate = (finrate * 2 + c0sk->c0sk_ingest_finrate) / 3;
+
                 if (finrate > 500000000)
                     finrate = roundup(finrate, 25000000) - 25000000;
                 else if (finrate > 20000000)
@@ -850,12 +847,21 @@ exit_err:
                 c0sk->c0sk_ingest_finratemax = finratemax;
             }
 
-            log_info("%3lu %5ld MiB %5lu/%u %5lu MiB/s %6lu %6lu ms  %lu %3lu, %lu %lu/%lu (%lu) %lu",
+            if (cnt == 2 && c0kvms_ftime(kvms) - c0kvms_ctime(kvms) > tingest) {
+                c0sk->c0sk_ingest_adjrate = UINT64_MAX;
+            } else {
+                c0sk->c0sk_ingest_adjrate = c0sk->c0sk_ingest_finrate;
+            }
+
+            log_info("%3lu %5ld MiB %5lu/%u %5lu MiB/s  %6lu %6lu %6lu ms  "
+                     "%lu %3lu   [%lu] %lu %lu/%lu (%lu) %lu",
                      ingest->c0iw_ingest_order,
-                     wlen >> 20, orate >> 20, finishing, rate >> 20,
-                     delta / 1000000,
-                     (ingest->t10 - ingest->c0iw_tenqueued) / 1000000,
+                     wlen >> 20, rspill >> 20, finishing, rate >> 20,
+                     (c0kvms_ftime(kvms) - c0kvms_ctime(kvms)) / 1000000,
+                     tspill / 1000000,
+                     tingest / 1000000,
                      cnt, pct,
+                     c0sk->c0sk_ingest_adjrate / 1000000,
                      c0sk->c0sk_ingest_finrate / 1000000,
                      c0sk->c0sk_ingest_finratemax / 1000000,
                      c0sk->c0sk_ingest_finratemax0 / 1000000,

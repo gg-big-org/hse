@@ -468,7 +468,6 @@ c0sk_open(
     atomic_set(&c0sk->c0sk_replaying, 0);
     atomic_set(&c0sk->c0sk_ingest_gen, 0);
     atomic_set(&c0sk->c0sk_ingest_ldrcnt, 0);
-    c0sk->c0sk_ingest_ctime = jclock_ns;
     c0sk->c0sk_ingest_finrate = throttle_raw_to_rate(kvdb_rp->throttle_init_policy);
     mutex_init_adaptive(&c0sk->c0sk_kvms_mutex);
     mutex_init(&c0sk->c0sk_sync_mutex);
@@ -650,7 +649,6 @@ c0sk_throttle_sensor(struct c0sk *handle, struct throttle_sensor *sensor)
         struct c0sk_impl *self = c0sk_h2r(handle);
 
         self->c0sk_sensor = sensor;
-        throttle_sensor_set(self->c0sk_sensor, 1000);
     }
 }
 

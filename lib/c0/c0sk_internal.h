@@ -54,7 +54,6 @@ struct c0sk {
  * @c0sk_release_gen:     generation count of most recently released multiset
  * @c0sk_kvmultisets_sz:  size in bytes consumed by all kvms pending ingest
  * @c0sk_kvmultisets_cnt: how many struct c0_kvmultiset's does this c0sk have
- * @c0sk_ingest_ctime:    new/empty kvms buffer create time (milliseconds)
  * @c0sk_ingest_finrate:  average ingest finish rate (MiB/s)
  * @c0sk_kvms_cv:         used for kvms state change signaling
  * @c0sk_rcu_pending:     list of kvmultisets pending RCU synchronization
@@ -95,7 +94,7 @@ struct c0sk_impl {
     u64                  c0sk_release_gen;
     s32                  c0sk_kvmultisets_cnt;
     atomic_uint          c0sk_ingest_finishing;
-    ulong                c0sk_ingest_ctime;
+    volatile ulong       c0sk_ingest_adjrate;
     volatile ulong       c0sk_ingest_finrate;
     volatile ulong       c0sk_ingest_finratemax;
     volatile ulong       c0sk_ingest_finratemax0;

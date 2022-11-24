@@ -109,6 +109,9 @@ c0kvms_gen_current(void);
 uint64_t
 c0kvms_ctime(const struct c0_kvmultiset *mset);
 
+uint64_t
+c0kvms_ftime(const struct c0_kvmultiset *mset);
+
 void
 c0kvms_cb_setup(struct c0_kvmultiset *handle, struct kvdb_callback *cb);
 

@@ -66,7 +66,7 @@ throttle_init_params(struct throttle *self, struct kvdb_rparams *rp)
     u32 time_ms;
 
     self->thr_delay = rp->throttle_init_policy;
-    self->thr_rate = throttle_raw_to_rate(self->thr_delay);
+    self->thr_rate = UINT64_MAX;
 
     if (self->thr_rp->throttle_debug_intvl_s == 0) {
         log_warn("Invalid setting for throttle_debug_intvl_s: %u, using 1",
