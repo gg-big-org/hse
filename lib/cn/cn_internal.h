@@ -28,7 +28,6 @@ struct cn {
     struct cn_kvdb *  cn_kvdb;
     struct mpool *    cn_dataset;
     struct cndb *     cn_cndb;
-    struct tbkt *     cn_tbkt_maint;
     u64               cn_cnid;
 
     atomic_ulong cn_ingest_dgen;

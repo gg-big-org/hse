@@ -89,6 +89,11 @@ add_timer(struct timer_list *timer);
 int
 del_timer(struct timer_list *timer);
 
+typedef void hse_timer_cb_func_t(void *arg);
+
+void
+hse_timer_cb_register(hse_timer_cb_func_t *func, void *arg, ulong period_ms);
+
 merr_t hse_timer_init(void) HSE_COLD;
 void hse_timer_fini(void) HSE_COLD;
 

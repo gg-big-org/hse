@@ -17,6 +17,7 @@
 /* clang-format off */
 
 enum {
+    THROTTLE_SENSOR_KVDB,
     THROTTLE_SENSOR_CNROOT,
     THROTTLE_SENSOR_C0SK,
     THROTTLE_SENSOR_WAL,
@@ -31,22 +32,20 @@ enum {
 #define THROTTLE_DELAY_START_HEAVY     2097151  /*     64,000,030  bytes/sec */
 #define THROTTLE_DELAY_START_MEDIUM     731241  /*    183,547,869  bytes/sec */
 #define THROTTLE_DELAY_START_LIGHT      251137  /*    534,440,277  bytes/sec */
-#define THROTTLE_DELAY_MIN                8192  /* 16,384,000,000  bytes/sec */
-#define THROTTLE_DELAY_START_DEFAULT (THROTTLE_DELAY_START_HEAVY)
+#define THROTTLE_DELAY_MIN                1000  /*           134G  bytes/sec */
 
 /* AUTO indicates that the stack picks a delay value based on the KVDB config.
  * THROTTLE_DELAY_START_LIGHT for a pmem-only KVDB, otherwise THROTTLE_DELAY_START_HEAVY.
  */
 #define THROTTLE_DELAY_START_AUTO    (THROTTLE_DELAY_MAX)
 
-#define THROTTLE_SMAX_CNT          24
-#define THROTTLE_REDUCE_CYCLES    200
+#define THROTTLE_SMAX_CNT          60
+#define THROTTLE_REDUCE_MS       5000
 #define THROTTLE_INJECT_MS        200
-#define THROTTLE_SKIP_CYCLES       20
-#define THROTTLE_DELTA_CYCLES      32
-#define THROTTLE_LMAX_CYCLES      400
+#define THROTTLE_SKIP_MS          500
+#define THROTTLE_DELTA_MS         800
 #define THROTTLE_SENSOR_SCALE    1000
-#define THROTTLE_MAX_RUN            6
+#define THROTTLE_MAX_RUN           15
 
 /* clang-format on */
 
@@ -93,8 +92,12 @@ enum {
  * implementation of 'struct throttle'.
  */
 struct throttle_sensor {
-    atomic_int ts_sensor;
-} HSE_L1D_ALIGNED;
+    atomic_uint_fast64_t *ts_cntrgenp HSE_ACP_ALIGNED;
+    volatile uint64_t    *ts_pspbptp;
+
+    atomic_uint_fast64_t  ts_cntrv[4] HSE_L1D_ALIGNED;
+    atomic_uint           ts_sensor;
+};
 
 static inline void
 throttle_sensor_set(struct throttle_sensor *ts, int value)
@@ -109,6 +112,14 @@ throttle_sensor_get(struct throttle_sensor *ts)
 }
 
 enum throttle_state { THROTTLE_NO_CHANGE, THROTTLE_DECREASE, THROTTLE_INCREASE };
+
+struct throttle_tls {
+    uint64_t bytes;
+    uint64_t cntrgen;
+    uint64_t resid;
+    uint64_t tprev;
+    uint64_t slack;
+};
 
 /**
  * struct throttle_mavg - throttle mavg
@@ -129,10 +140,7 @@ struct throttle_mavg {
 
 /**
  * struct throttle - throttle state
- * @thr_next:           time at which to recompute %thr_pct (nsecs)
- * @thr_pct:            percentage of requests not to throttle
- * @thr_delay:      raw throttle delay amount
- * @thr_lock:           lock for updating %thr_pct
+ * @thr_delay:          raw throttle delay amount
  * @thr_mavg:           struct to compute mavg
  * @thr_reduce_sum:     sum to compute cumulative mavg while reducing sleep
  * @thr_delay_min:      minimum sleep value to use (updated every lmax_cycles)
@@ -159,12 +167,19 @@ struct throttle_mavg {
  * @thr_sensorv:        vector of throttle sensors
  */
 struct throttle {
-    atomic_int           thr_pct;
-    atomic_ulong         thr_next;
-    uint                 thr_delay;
-    spinlock_t           thr_lock;
+    atomic_uint_fast64_t thr_cntrgen HSE_L1D_ALIGNED;
+    volatile uint64_t    thr_c0fill_pspbpt;
 
-    struct throttle_mavg thr_mavg HSE_L1D_ALIGNED;
+    uint64_t             thr_put_tprev HSE_L1D_ALIGNED;
+    uint64_t             thr_c0fill_avg;
+    uint                 thr_c0fill_tdcnt;
+    uint64_t             thr_c0spill_peak;
+    uint64_t             thr_c0spill_avg;
+    uint64_t             thr_c0spill_avgv[2];
+    uint64_t             thr_report;
+
+    uint                 thr_delay HSE_L1D_ALIGNED;
+    struct throttle_mavg thr_mavg;
     ulong                thr_reduce_sum;
     uint                 thr_delay_min;
     uint                 thr_lmin_cycles;
@@ -201,8 +216,11 @@ throttle_init_params(struct throttle *self, struct kvdb_rparams *rp);
 void
 throttle_fini(struct throttle *self);
 
-uint
-throttle_update(struct throttle *self);
+void
+throttle_update(void *arg);
+
+void
+throttle(struct throttle_sensor *self, struct throttle_tls *tls, uint64_t bytes);
 
 static inline uint
 throttle_delay(struct throttle *self)
@@ -222,14 +240,18 @@ throttle_debug(struct throttle *self);
 void
 throttle_reduce_debug(struct throttle *self, uint value, uint mavg);
 
-static inline
-u64
+static inline uint64_t
 throttle_raw_to_rate(unsigned raw_delay)
 {
-    if (HSE_UNLIKELY(raw_delay == 0))
-        return U64_MAX;
-
-    return (500000ul * THROTTLE_DELAY_MAX) / raw_delay;
+    return (500000ul * THROTTLE_DELAY_MAX) / (raw_delay | 1);
 }
+
+static inline uint64_t
+throttle_rate_to_raw(uint64_t rate)
+{
+    return (500000ul * THROTTLE_DELAY_MAX) / (rate | 1);
+}
+
+extern thread_local struct throttle_tls hse_throttle_tls;
 
 #endif

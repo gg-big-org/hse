@@ -28,6 +28,10 @@ unsigned long timer_slack HSE_READ_MOSTLY;
 
 struct timer_jclock timer_jclock;
 
+static ulong hse_timer_cb_next = UINT64_MAX;
+static ulong hse_timer_cb_period;
+static void *hse_timer_cb_arg;
+static hse_timer_cb_func_t *hse_timer_cb_func;
 
 static HSE_ALWAYS_INLINE void
 timer_lock(void)
@@ -77,10 +81,14 @@ timer_jclock_cb(struct work_struct *work)
         clock_gettime(CLOCK_MONOTONIC, &ts);
         now = ts.tv_sec * NSEC_PER_SEC + ts.tv_nsec;
 
+        jnow = nsecs_to_jiffies(now);
+        timer_jclock.jc_jiffies = jnow;
+        timer_jclock.jc_jclock_ns = now;
+
         /* Periodically refine hse_tsc_freq until it converges
          * on the measured value.
          */
-        if (now >= tune_next) {
+        if (jnow >= tune_next) {
             atomic_thread_fence(memory_order_seq_cst);
 
             freq = get_cycles() - timer_jclock.jc_cstart;
@@ -90,15 +98,16 @@ timer_jclock_cb(struct work_struct *work)
             if (freq != hse_tsc_freq) {
                 hse_tsc_mult = (NSEC_PER_SEC << HSE_TSC_SHIFT) / freq;
                 hse_tsc_freq = freq;
-                tune_next = now + NSEC_PER_SEC / 100;
+                tune_next = nsecs_to_jiffies(now + NSEC_PER_SEC / 100);
             } else {
-                tune_next = now + NSEC_PER_SEC;
+                tune_next = nsecs_to_jiffies(now + NSEC_PER_SEC);
             }
         }
 
-        jnow = nsecs_to_jiffies(now);
-        timer_jclock.jc_jiffies = jnow;
-        timer_jclock.jc_jclock_ns = now;
+        if (jnow >= hse_timer_cb_next) {
+            hse_timer_cb_next = nsecs_to_jiffies(now + hse_timer_cb_period);
+            hse_timer_cb_func(hse_timer_cb_arg);
+        }
 
         timer_lock();
         first = timer_first();
@@ -186,6 +195,17 @@ del_timer(struct timer_list *timer)
     timer_unlock();
 
     return pending;
+}
+
+void
+hse_timer_cb_register(hse_timer_cb_func_t *func, void *arg, ulong period_ms)
+{
+    timer_lock();
+    hse_timer_cb_arg = arg;
+    hse_timer_cb_func = func;
+    hse_timer_cb_period = period_ms * 1000000;
+    hse_timer_cb_next = func ? nsecs_to_jiffies(get_time_ns() + hse_timer_cb_period) : UINT64_MAX;
+    timer_unlock();
 }
 
 merr_t
