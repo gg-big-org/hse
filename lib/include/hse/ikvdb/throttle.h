@@ -30,7 +30,8 @@ enum {
  */
 #define THROTTLE_DELAY_MAX           268435456  /*        500,000  bytes/sec */
 #define THROTTLE_DELAY_START_HEAVY     2097151  /*     64,000,030  bytes/sec */
-#define THROTTLE_DELAY_START_MEDIUM     731241  /*    183,547,869  bytes/sec */
+//#define THROTTLE_DELAY_START_MEDIUM     731241  /*    183,547,869  bytes/sec */
+#define THROTTLE_DELAY_START_MEDIUM    1342177 /*    100,000,020  bytes/sec */
 #define THROTTLE_DELAY_START_LIGHT      251137  /*    534,440,277  bytes/sec */
 #define THROTTLE_DELAY_MIN                1000  /*           134G  bytes/sec */
 
@@ -170,10 +171,12 @@ struct throttle {
     atomic_uint_fast64_t thr_cntrgen HSE_L1D_ALIGNED;
     volatile uint64_t    thr_c0fill_pspbpt;
 
-    uint64_t             thr_put_tprev HSE_L1D_ALIGNED;
-    uint64_t             thr_c0fill_avg;
+    uint64_t             thr_tprev HSE_L1D_ALIGNED;
+    uint                 thr_c0spill_sval;
     uint                 thr_c0fill_tdcnt;
+    uint64_t             thr_c0fill_avg;
     uint64_t             thr_c0spill_peak;
+    uint64_t             thr_c0spill_high;
     uint64_t             thr_c0spill_avg;
     uint64_t             thr_c0spill_avgv[2];
     uint64_t             thr_report;

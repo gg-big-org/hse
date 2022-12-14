@@ -45,8 +45,7 @@
 static void
 c0sk_adjust_throttling(struct c0sk_impl *self, int amt)
 {
-    const uint sensorv[] = { 100, 300, 500, 700, 900, 1000, 1100, 1200, 1300, 1400, 1500 };
-    uint tfill, finlat;
+    const uint sensorv[] = { 100, 100, 300, 800, 925, 1000, 1100, 1200, 1300, 1400, 1500 };
     int cnt, sval;
 
     if (!self->c0sk_sensor)
@@ -56,51 +55,19 @@ c0sk_adjust_throttling(struct c0sk_impl *self, int amt)
      * to fill the kvms buffer is now minus the last time we did this...
      */
     if (amt > 0) {
-        tfill = (jclock_ns - self->c0sk_ingest_ctime) / 1000000;
         self->c0sk_ingest_ctime = jclock_ns;
     }
 
-    /* Use the ingest finish latency (i.e., the running average time it takes
-     * to process and write k/v tuples to media) to adjust the hwm to try and
-     * maintain a max backlog of between 2.9 and 5.2 c0kvms (based upon the
-     * default value of throttle_c0_hi_th=3.5).
-     */
-    finlat = self->c0sk_ingest_finlat;
-
     /* Wait until the first ingest completes.
      */
-    if (finlat == UINT_MAX)
+    if (self->c0sk_ingest_finlat == UINT_MAX)
         return;
-
-    /* Adjust the throttle depending upon the kvms backlog and whether we
-     * are adding to or removing from the backlog.  The backlog of inflight
-     * ingests is always (cnt - 1), where "cnt" is used to select throttle
-     * sensor.  Use the ingest finish latency (i.e., the running average
-     * time it takes to process and write k/v tuples to media) and the
-     * fill rate to increase or decrease the sensor value.
-     */
-    cnt = self->c0sk_kvmultisets_cnt;
-
-    if ((amt < 0 && (cnt + amt) < 2) || cnt < 1) {
-        cnt = 0;
-    } else if (amt > 0 && (cnt + amt) == 2) {
-        if (tfill < finlat * 110 / 100 || finlat > 8000) {
-            if (tfill < finlat * 90 / 100) {
-                cnt = 2; /* (fill rate == ingest rate), low throttle */
-            } else {
-                cnt = 3; /* (fill rate > ingest rate), high throttle */
-            }
-        } else {
-            cnt = 0; /* (fill rate < ingest rate), disengage throttle */
-        }
-    } else {
-        cnt += amt; /* normal kvms count based throttling */
-    }
 
     /* Use sensor trigger values from throttle.c, where values of 1000
      * and above increase throttling, and values below 1000 decrease
      * throttling faster inversely proportional to the value.
      */
+    cnt = self->c0sk_kvmultisets_cnt + amt;
     sval = (cnt < NELEM(sensorv)) ? sensorv[cnt] : 1800;
 
     /* Add 50 when a new kvms is ready to spill, and subtract 50 once
@@ -373,18 +340,18 @@ c0sk_cningest_cb(void *rock, struct bonsai_kv *bkv, struct bonsai_val *vlist)
     if (ev(err))
         return err;
 
-    if (1) {
-        struct throttle_sensor *ts = ingest->c0iw_thr_sensor;
-        struct throttle_tls *tls = ingest->c0iw_thr_tls;
-        uint64_t gen;
+    ingest->c0iw_kbytes += klen;
+    ingest->c0iw_vbytes += vlen;
 
-        ingest->c0iw_kbytes += klen;
-        ingest->c0iw_vbytes += vlen;
+    if (ingest->c0iw_kbytes + ingest->c0iw_vbytes > ingest->c0iw_mask) {
+        struct throttle_tls *tls = ingest->c0iw_thr_tls;
 
         tls->bytes += klen + vlen;
 
-        if (tls->bytes > (32ul << 20)) {
-            uint64_t resid = tls->bytes % (32ul << 20);
+        if (tls->bytes > ingest->c0iw_mask) {
+            struct throttle_sensor *ts = ingest->c0iw_thr_sensor;
+            uint64_t resid = tls->bytes & ingest->c0iw_mask;
+            uint64_t gen;
 
             tls->bytes -= resid;
 
@@ -393,9 +360,13 @@ c0sk_cningest_cb(void *rock, struct bonsai_kv *bkv, struct bonsai_val *vlist)
                 atomic_ulong *cntrp = &ts->ts_cntrv[gen % NELEM(ts->ts_cntrv)];
                 uint64_t pct;
 
-                pct = (ingest->c0iw_kbytes * 1000) / (ingest->c0iw_kbytes + ingest->c0iw_vbytes);
-                pct = min_t(uint64_t, pct * 2 + 1000, 2000);
-                tls->bytes = (tls->bytes * pct) / 1000;
+                pct = (ingest->c0iw_kbytes * 100) / (ingest->c0iw_kbytes + ingest->c0iw_vbytes);
+                if (pct < 10) {
+                    ingest->c0iw_mask = (32ul << 20) - 1;
+                } else {
+                    tls->bytes += (tls->bytes * pct) / 100;
+                    ingest->c0iw_mask = (16ul << 20) - 1;
+                }
 
                 /* Average out the byte count for each missed generation.
                  */
@@ -740,6 +711,7 @@ c0sk_ingest_worker(struct work_struct *work)
     ingest->c0iw_thr_tls = &hse_throttle_tls;
     ingest->c0iw_thr_tls->bytes = 0;
     ingest->c0iw_thr_tls->cntrgen = atomic_read_acq(ingest->c0iw_thr_sensor->ts_cntrgenp);
+    ingest->c0iw_mask = (32ul << 20) - 1;
 
     err = bkv_collection_finish_pair(cn_list[0], cn_list[1]);
     if (ev(err))
@@ -747,12 +719,18 @@ c0sk_ingest_worker(struct work_struct *work)
 
     ingest->t7 = get_time_ns();
 
+#if 0
     if (ingest->c0iw_kbytes + ingest->c0iw_vbytes > 0) {
-        log_info("%8lu %10lu %lu %lu",
+        uint64_t bytes = ingest->c0iw_kbytes + ingest->c0iw_vbytes;
+        uint64_t delta = ingest->t7 - ingest->t6;
+
+        log_info("%8lu %10lu %lu MB/s %lu pct  %lu ms",
                  ingest->c0iw_kbytes, ingest->c0iw_vbytes,
-                 (ingest->c0iw_kbytes * 1000) / (ingest->c0iw_kbytes + ingest->c0iw_vbytes),
-                 (ingest->t7 - ingest->t6) / 1000000);
+                 (bytes * NSEC_PER_SEC) / (delta * 1000000),
+                 (ingest->c0iw_kbytes * 1000) / bytes,
+                 delta / 1000000);
     }
+#endif
 
     for (i = 0; i < HSE_KVS_COUNT_MAX; ++i) {
         if (ingest->c0iw_bldrs[i] == 0)

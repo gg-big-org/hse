@@ -68,6 +68,7 @@ struct c0_ingest_work {
 
     uint64_t c0iw_kbytes;
     uint64_t c0iw_vbytes;
+    uint64_t c0iw_mask;
 
     /* Establishing view for ingest */
     u64 c0iw_ingest_max_seqno;

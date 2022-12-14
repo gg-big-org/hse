@@ -57,7 +57,7 @@ throttle_init(struct throttle *self, struct kvdb_rparams *rp, const char *kvdb_a
     self->thr_rp = rp;
 
     atomic_set(&self->thr_cntrgen, 2);
-    self->thr_put_tprev = get_time_ns();
+    self->thr_tprev = get_time_ns();
 
     for (uint i = 0; i < THROTTLE_SENSOR_CNT; i++) {
         struct throttle_sensor *ts = self->thr_sensorv + i;
@@ -86,10 +86,10 @@ throttle_init_params(struct throttle *self, struct kvdb_rparams *rp)
     self->thr_c0fill_tdcnt = 32 * 1024;
     self->thr_c0fill_pspbpt = (NSEC_PER_SEC * self->thr_c0fill_tdcnt) / self->thr_c0fill_avg;
 
-    self->thr_c0spill_peak = self->thr_c0fill_avg;
-    self->thr_c0spill_avg = self->thr_c0fill_avg;
-    self->thr_c0spill_avgv[0] = self->thr_c0fill_avg;
-    self->thr_c0spill_avgv[1] = self->thr_c0fill_avg;
+    self->thr_c0spill_peak = (self->thr_c0fill_avg * 100) / 85;
+    self->thr_c0spill_avg = self->thr_c0spill_peak;
+    self->thr_c0spill_avgv[0] = self->thr_c0spill_peak;
+    self->thr_c0spill_avgv[1] = self->thr_c0spill_peak;
 
     if (self->thr_rp->throttle_debug_intvl_s == 0) {
         log_warn("Invalid setting for throttle_debug_intvl_s: %u, using 1",
@@ -341,6 +341,7 @@ throttle_update(void *arg)
     uint64_t fill_rate = 0, c0spill_rate = 0;
     uint64_t now, tdelta, gen;
     uint c0spill_tdcnt = 0;
+    uint c0spill_sval = 0;
     uint fill_tdcnt = 0;
     uint c0sk_sval = 0;
     uint max_sval = 0;
@@ -353,8 +354,8 @@ throttle_update(void *arg)
     gen %= NELEM(((struct throttle_sensor *)0)->ts_cntrv);
 
     now = get_time_ns();
-    tdelta = now - self->thr_put_tprev;
-    self->thr_put_tprev = now;
+    tdelta = now - self->thr_tprev;
+    self->thr_tprev = now;
 
     for (int i = 0; i < THROTTLE_SENSOR_CNT; i++) {
         struct throttle_sensor *ts = self->thr_sensorv + i;
@@ -386,6 +387,13 @@ throttle_update(void *arg)
             c0spill_rate = ((cntr_val >> 20) * NSEC_PER_SEC) / tdelta;
             c0spill_tdcnt = cntr_val & 0xfffffu;
             c0sk_sval = sval;
+
+            self->thr_c0spill_sval =
+                (self->thr_c0spill_sval * 255 + min_t(uint, sval, 1051) * 1024) / 256;
+            c0spill_sval = self->thr_c0spill_sval / 1024;
+            assert(c0spill_sval <= 1051);
+            if (sval < c0spill_sval)
+                sval = c0spill_sval;
             break;
 
         case THROTTLE_SENSOR_WAL:
@@ -405,34 +413,32 @@ throttle_update(void *arg)
 
     perfc_set(&self->thr_sensor_perfc, PERFC_BA_THSR_MAX, max_sval);
 
-#if 0
-    if (fill_rate > self->thr_c0fill_avg)
-        self->thr_c0fill_avg = (self->thr_c0fill_avg * 7 + fill_rate) / 8;
-    else
-        self->thr_c0fill_avg = (self->thr_c0fill_avg * 31 + fill_rate) / 32;
-
-    if (fill_tdcnt * 1024 > self->thr_c0fill_tdcnt)
-        self->thr_c0fill_tdcnt = (self->thr_c0fill_tdcnt * 7 + fill_tdcnt * 1024) / 8;
-    else
-        self->thr_c0fill_tdcnt = (self->thr_c0fill_tdcnt * 31 + fill_tdcnt * 1024) / 32;
-#else
     self->thr_c0fill_tdcnt = (self->thr_c0fill_tdcnt * 31 + fill_tdcnt * 1024) / 32;
     self->thr_c0fill_avg = (self->thr_c0fill_avg * 31 + fill_rate) / 32;
-#endif
 
     if (c0spill_rate > 0) {
         uint idx = (c0spill_tdcnt > 1);
 
         if (c0spill_rate > self->thr_c0spill_peak) {
             self->thr_c0spill_peak = c0spill_rate;
-            self->thr_c0spill_avgv[idx] = c0spill_rate;
+            self->thr_c0spill_avgv[idx] = (self->thr_c0spill_avgv[idx] + c0spill_rate) / 2;
+            self->thr_report = now;
         } else {
+            uint64_t div = (c0sk_sval < 900) ? 1024 : 128;
+
             self->thr_c0spill_avgv[idx] =
-                (self->thr_c0spill_avgv[idx] * 1023 + c0spill_rate) / 1024;
+                (self->thr_c0spill_avgv[idx] * (div - 1) + c0spill_rate) / div;
         }
 
         self->thr_c0spill_avg =
             max_t(uint64_t, self->thr_c0spill_avgv[0], self->thr_c0spill_avgv[1]);
+
+        if (c0sk_sval >= 951 && c0sk_sval < 1000) {
+            if (self->thr_c0spill_avg > self->thr_c0spill_high) {
+                self->thr_c0spill_high = self->thr_c0spill_avg;
+                self->thr_report = now;
+            }
+        }
     }
 
     if (self->thr_c0fill_tdcnt > 0) {
@@ -443,21 +449,39 @@ throttle_update(void *arg)
          * all simultaneously writing to media.
          */
         if (clamp < rp->throttle_rate_fastmedia) {
-            clamp = (clamp * clamp) / rp->throttle_rate_fastmedia;
-            clamp = max_t(uint64_t, clamp, 10000000);
-        } else {
-            clamp = (clamp * 2 + self->thr_c0spill_peak) / 3;
+            if (c0sk_sval < 1000) {
+                uint64_t high = self->thr_c0spill_high;
+                uint x = (c0sk_sval / 100) + 1;
+
+                if (high == 0)
+                    high = self->thr_c0spill_peak;
+
+                clamp = ((clamp * x) + (high * (10 - x ))) / 10;
+            }
         }
 
         if (clamp > rp->throttle_rate_limit)
             clamp = rp->throttle_rate_limit;
 
+        rate = throttle_raw_to_rate(self->thr_delay);
+
         if (c0sk_sval > 1000) {
-            clamp = clamp * (2000 - c0sk_sval) / 1000;
+            clamp = clamp * (1851 - c0sk_sval) / 1000;
+
+            if (clamp > self->thr_c0spill_high && self->thr_c0spill_high > 0) {
+                clamp = self->thr_c0spill_high;
+                self->thr_report = now;
+                ev_debug(1);
+            }
+
+            if (c0sk_sval >= 1051 && rate > clamp) {
+                clamp = rate;
+                ev_debug(1);
+            }
             ev_debug(1);
         }
 
-        rate = throttle_raw_to_rate(self->thr_delay);
+        clamp = max_t(uint64_t, clamp, 10000000);
         lwm = (clamp * 75) / 100;
 
         if (now >= self->thr_report) {
@@ -465,14 +489,15 @@ throttle_update(void *arg)
 
             self->thr_report = roundup(now + report_ns, report_ns) - report_ns;
 
-            log_info("%4u  avg %4lu -> %4lu (%lu,%lu)  c0 %4lu %4lu  thr %4lu %4lu  dly %6lu %u",
-                     c0sk_sval,
+            log_info("%4u %3u  avg %4lu -> %lu (%lu,%lu)  c0 %lu %lu %4lu  thr %4lu %4lu  dly %6lu %u",
+                     c0sk_sval, c0spill_sval,
                      self->thr_c0fill_avg / 1000000,
                      self->thr_c0spill_avg / 1000000,
                      self->thr_c0spill_avgv[0] / 1000000,
                      self->thr_c0spill_avgv[1] / 1000000,
-                     c0spill_rate / 1000000,
                      self->thr_c0spill_peak / 1000000,
+                     self->thr_c0spill_high / 1000000,
+                     c0spill_rate / 1000000,
                      rate / 1000000,
                      clamp / 1000000,
                      self->thr_c0fill_pspbpt, self->thr_delay);
@@ -483,24 +508,25 @@ throttle_update(void *arg)
          * limit.
          */
         if (self->thr_c0fill_avg > lwm) {
-            if (rate > lwm) {
-                if (rate > clamp) {
-                    rate = (rate * 31 + clamp) / 32;
+            if (self->thr_c0fill_avg >= clamp && rate >= clamp) {
+                rate = (rate * 31 + clamp) / 32;
 
-                    self->thr_delay = throttle_rate_to_raw(rate);
-                    self->thr_delay_prev = self->thr_delay;
-                    self->thr_delay_test = self->thr_delay;
-                    throttle_reset_state(self);
+                self->thr_delay = throttle_rate_to_raw(rate);
+                self->thr_delay_prev = self->thr_delay;
+                self->thr_delay_test = self->thr_delay;
+                throttle_reset_state(self);
 
-                    if (max_sval < THROTTLE_SENSOR_SCALE)
-                        max_sval = THROTTLE_SENSOR_SCALE;
-                    ev_debug(1);
-                } else {
+                if (max_sval < THROTTLE_SENSOR_SCALE)
+                    max_sval = THROTTLE_SENSOR_SCALE;
+                ev_debug(1);
+            } else {
+                if (rate > lwm && max_sval < 900) {
                     uint sval;
 
                     /* Reduce the throttle decrease rate as we approach the clamp rate.
                      */
-                    sval = (rate - lwm) * (THROTTLE_SENSOR_SCALE * 95 / 100) / (clamp - lwm);
+                    sval = min_t(uint, (rate * 900) / clamp, 900);
+
                     if (max_sval < sval)
                         max_sval = sval;
                     ev_debug(1);
@@ -513,7 +539,7 @@ throttle_update(void *arg)
         /* If the put rate in the last interval is less than half the throttle rate
          * then reduce the per-byte delay amount.
          */
-        if (c0sk_sval < THROTTLE_SENSOR_SCALE / 2 && self->thr_c0fill_avg < rate / 2) {
+        if (c0spill_sval < THROTTLE_SENSOR_SCALE / 2 && self->thr_c0fill_avg < rate / 2) {
             ev_debug(1);
             rate *= 2;
         }
